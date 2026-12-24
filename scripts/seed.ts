@@ -13,7 +13,7 @@ const password = 'palm-river-market'
 const password_hash = await hashPassword(password)
 const t = now()
 const user = (name: string, email: string, x: Record<string, unknown>) => {
-  const id = insert('users', { name, email, password_hash, recovery_hash: hashRecovery(newRecoveryCode()), created_at: t - 90 * DAY, ...x })
+  const id = insert('users', { name, email, email_verified: 1, password_hash, recovery_hash: hashRecovery(newRecoveryCode()), created_at: t - 90 * DAY, ...x })
   indexPerson(id)
   return id
 }

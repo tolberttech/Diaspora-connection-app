@@ -62,7 +62,7 @@ main{padding:16px 16px 96px;max-width:660px;margin:auto}
 .btn.quiet{background:var(--card);color:var(--link);border-color:var(--line)}
 .btn.danger{background:var(--card);color:var(--red);border-color:var(--red)}
 .btn.small{min-height:40px;padding:6px 12px;font-size:.875rem}
-.btn.wide{width:100%;margin-top:8px}form+.meta{margin-top:12px}
+.btn.wide{width:100%;margin-top:8px}form+.meta,p+form:not(.inline){margin-top:12px}
 .btn.link{border:0;background:none;color:var(--soft);font-weight:400;font-size:.875rem;padding:0 4px;text-decoration:underline}
 .btn[disabled]{opacity:.6}
 .quiet-link{color:var(--soft);font-size:.875rem;display:inline-block;padding:10px 4px}

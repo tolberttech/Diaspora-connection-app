@@ -3,6 +3,8 @@ import { deleteCookie } from 'hono/cookie'
 import { config } from '../config.ts'
 import { all, count, insert, one, run, tx, update } from '../db.ts'
 import { checkNewPassword, currentSession, findByContact, hashPassword, hashRecovery, newRecoveryCode, parseContact, SESSION_COOKIE, startSession, verifyPassword } from '../lib/auth.ts'
+import { issueCode, limitCodes, pendingCode, redeemCode } from '../lib/codes.ts'
+import { mail, mailOn } from '../lib/mail.ts'
 import { ago, HOUR, MIN, now, DAY } from '../lib/format.ts'
 import { clearLimit, clientIp, cookieOptions, Form, go, isMod, limit, me, Oops, query, safePath, type C, type Env, type User } from '../lib/http.ts'
 import { dropPhoto, savePhoto } from '../lib/media.ts'
@@ -30,7 +32,7 @@ ${button('Create account', 'wide')}`)}
 }
 
 const guestsOnly = async (c: C, next: () => Promise<void>) => (c.get('user') ? c.redirect('/', 303) : next())
-for (const p of ['/register', '/login', '/recover']) authRoutes.use(p, guestsOnly)
+for (const p of ['/register', '/login', '/recover', '/recover/*']) authRoutes.use(p, guestsOnly)
 
 authRoutes.get('/register', (c) => registerPage(c, new Form()))
 authRoutes.post('/register', async (c) => {
@@ -60,13 +62,24 @@ authRoutes.post('/register', async (c) => {
   }
   indexPerson(id)
   startSession(c, id)
-  return codePage(c, code, `Welcome, ${name.split(' ')[0]}`, '/settings/profile?new=1')
+  const prove = !!contact!.email && mailOn()
+  if (prove) sendVerifyCode(id, contact!.email!)
+  return codePage(c, code, `Welcome, ${name.split(' ')[0]}`, prove ? '/settings/email?new=1' : '/settings/profile?new=1')
 })
+
+function sendVerifyCode(userId: number, email: string) {
+  const code = issueCode(userId, 'verify', email)
+  mail(email, `${code} is your ${config.appName} code`, `Your code is ${code}\n\nEnter it in the app to confirm this email address. It works for 20 minutes.\n\nIf you didn't ask for this, ignore this email. Never share the code with anyone.`)
+}
+/** Tells the owner about a change that could mean someone else is in their account. */
+function warn(u: User | undefined, what: string) {
+  if (u?.email && u.email_verified) mail(u.email, what, `${what}.\n\nIf this was you, there's nothing to do. If it wasn't, reset your password now at ${config.publicUrl}/recover`)
+}
 
 function codePage(c: C, code: string, title: string, next: string) {
   c.header('Cache-Control', 'no-store')
   return page(c, { title: 'Your recovery code', cls: 'narrow', bare: true }, html`${head(title)}
-<p>This is your recovery code. It is the only way back in if you forget your password, so write it down or take a screenshot now. We can't show it again.</p>
+<p>This is your recovery code. It gets you back in if you forget your password, even without email. Write it down or take a screenshot now. We can't show it again.</p>
 <p class="code" id="code">${code}</p><p class="meta">Don't share it. No one from ${config.appName} will ever ask for it.</p>
 ${linkBtn(next, "I've saved it", 'wide')}`)
 }
@@ -99,7 +112,8 @@ authRoutes.post('/login', async (c) => {
 
 function recoverPage(c: C, f: Form) {
   return page(c, { title: 'Reset your password', cls: 'narrow', status: f.ok ? 200 : 400 }, html`${head('Reset your password')}
-<p>Use the recovery code you saved when you joined.</p>${problems(f)}
+${mailOn() ? html`<h2>Get a code by email</h2>${form(c, '/recover/email', html`${input(f, 'email', 'Email you confirmed', { type: 'email', auto: 'email', max: 200 })}${button('Email me a code', 'wide')}`)}<h2>Use your recovery code</h2>` : ''}
+<p>This is the code you saved when you joined.</p>${problems(f)}
 ${form(c, '/recover', html`${contactField(f, '')}${input(f, 'code', 'Recovery code', { auto: 'off', max: 40, placeholder: 'ABCD-EFGH-JKMN-PQRS' })}
 ${input(f, 'password', 'New password', { type: 'password', auto: 'new-password', hint: 'At least 8 characters.' })}${button('Reset password', 'wide')}`)}`)
 }
@@ -117,9 +131,55 @@ authRoutes.post('/recover', async (c) => {
   tx(() => {
     update('users', u!.id, { password_hash, recovery_hash: hashRecovery(code) })
     run('DELETE FROM sessions WHERE user_id=?', u!.id)
+    run('DELETE FROM email_codes WHERE user_id=?', u!.id)
   })
+  warn(u, 'Your password was changed')
   startSession(c, u!.id)
   return codePage(c, code, 'Password changed', '/')
+})
+
+const codeField = (f: Form) => input(f, 'code', 'Six-digit code', { auto: 'one-time-code', mode: 'numeric', max: 10 })
+function resetPage(c: C, f: Form) {
+  c.header('Cache-Control', 'no-store')
+  return page(c, { title: 'Enter your code', cls: 'narrow', status: f.ok ? 200 : 400 }, html`${head('Enter your code')}
+<p>If <b>${f.raw('email')}</b> is confirmed on an account, a code is on its way. It can take a few minutes. Check your spam folder too.</p>${problems(f)}
+${form(c, '/recover/email/code', html`<input type="hidden" name="email" value="${f.raw('email')}">${codeField(f)}
+${input(f, 'password', 'New password', { type: 'password', auto: 'new-password', hint: 'At least 8 characters.' })}${button('Reset password', 'wide')}`)}
+<p class="center">No code? <a href="/recover">Try again, or use your recovery code</a></p>`)
+}
+/** Only a confirmed address can reset a password. Otherwise a typing mistake at sign-up would hand the account to a stranger. */
+const byProvedEmail = (email: string | undefined) => email ? one<User>("SELECT * FROM users WHERE email=? AND email_verified=1 AND status='active'", email) : undefined
+authRoutes.post('/recover/email', (c) => {
+  if (!mailOn()) throw new Oops(404, 'Email isn’t set up here. Use your recovery code.')
+  const f = c.get('form'), email = parseContact(f.raw('email'))?.email
+  if (!email) { f.fail('email', 'Enter your full email address.'); return recoverPage(c, f) }
+  limit(`resetmail:${clientIp(c)}`, 100, HOUR)
+  limitCodes(`reset:${email}`)
+  // The page is the same either way, so it doesn't reveal who is a member.
+  const u = byProvedEmail(email)
+  if (u) {
+    const code = issueCode(u.id, 'reset', email)
+    mail(email, `${code} is your password reset code`, `Your code is ${code}\n\nEnter it in the app to choose a new password. It works for 20 minutes.\n\nIf you didn't ask for this, ignore this email. Your password hasn't changed. Never share the code with anyone.`)
+  }
+  return resetPage(c, new Form({ email }))
+})
+authRoutes.post('/recover/email/code', async (c) => {
+  const f = c.get('form'), email = parseContact(f.raw('email'))?.email
+  limit(`resettry:${clientIp(c)}`, 300, HOUR)
+  const password = checkNewPassword(f)
+  // Checked last, so a weak password doesn't use up a try.
+  const u = f.ok ? byProvedEmail(email) : undefined
+  if (f.ok && (!u || redeemCode(u.id, 'reset', f.raw('code')) !== email)) f.fail('code', 'That code is wrong or has expired. After five wrong tries you need a new one.')
+  if (!f.ok) return resetPage(c, f)
+  const password_hash = await hashPassword(password)
+  tx(() => {
+    update('users', u!.id, { password_hash })
+    run('DELETE FROM sessions WHERE user_id=?', u!.id)
+    run('DELETE FROM email_codes WHERE user_id=?', u!.id)
+  })
+  warn(u, 'Your password was changed')
+  startSession(c, u!.id)
+  return go(c, '/', 'Password changed. Other devices are logged out.')
 })
 
 function endSession(c: C) {
@@ -142,7 +202,7 @@ accountRoutes.get('/menu', (c) => {
   const pendingMentees = count("SELECT count(*) FROM mentorships WHERE mentor_id=? AND status='pending'", u.id)
   const groups: [string, [string, string][]][] = [
     ['', [['/people/connections', 'Family and connections'], ['/groups', 'Groups'], ['/mentors/requests', `Mentorship requests${pendingMentees ? ` (${pendingMentees})` : ''}`], ['/fundraisers', 'Local projects'], ['/giving', 'My donations']]],
-    ['Settings', [['/settings/profile', 'Edit profile'], ['/settings/privacy', 'Privacy and data use'], ['/settings/security', 'Password and devices'], ['/settings/data', 'Download or delete my data']]],
+    ['Settings', [['/settings/profile', 'Edit profile'], ['/settings/privacy', 'Privacy and data use'], ...(mailOn() ? [['/settings/email', 'Email'] as [string, string]] : []), ['/settings/security', 'Password and devices'], ['/settings/data', 'Download or delete my data']]],
     ['Help', [['/rules', 'Community rules'], ['/privacy', 'Privacy notice'], ...(isMod(u) ? [['/mod', 'Moderation'] as [string, string]] : [])]],
   ]
   return page(c, { title: 'Menu' }, html`<h1 class="vh">Menu</h1><a class="row-main me" href="/people/${u.id}">${avatar(u as any)}<span><b>${u.name}</b><span class="meta">View my profile</span></span></a>
@@ -254,6 +314,8 @@ accountRoutes.post('/settings/security/password', async (c) => {
   const password = checkNewPassword(f)
   if (!f.ok) return securityPage(c, f)
   update('users', me(c).id, { password_hash: await hashPassword(password) })
+  run('DELETE FROM email_codes WHERE user_id=?', me(c).id)
+  warn(me(c), 'Your password was changed')
   run('DELETE FROM sessions WHERE user_id=? AND token_hash<>?', me(c).id, currentSession(c))
   return go(c, '/settings/security', 'Password changed. Other devices are logged out.')
 })
@@ -264,6 +326,51 @@ accountRoutes.post('/settings/security/code', async (c) => {
   const code = newRecoveryCode()
   update('users', me(c).id, { recovery_hash: hashRecovery(code) })
   return codePage(c, code, 'New recovery code', '/settings/security')
+})
+
+// ---------------------------------------------------------------- email address
+accountRoutes.use('/settings/email/*', async (_c, next) => { if (!mailOn()) throw new Oops(404, 'Email isn’t set up here.'); await next() })
+function emailPage(c: C, f: Form, isNew = !!query(c, 'new')) {
+  const u = me(c), waiting = pendingCode(u.id, 'verify')
+  const unproved = u.email && !u.email_verified
+  return page(c, { title: 'Email', cls: 'narrow', status: f.ok ? 200 : 400 }, html`${isNew ? '' : settingsNav}
+${head(isNew ? 'Confirm your email' : 'Email', isNew ? html`<a href="/settings/profile?new=1">Skip for now</a>` : '', u.email ? `${u.email}${u.email_verified ? ' is confirmed' : ' isn’t confirmed yet'}` : 'Add an email so you can reset your password if you forget it.')}
+${problems(f)}
+${waiting ? html`<p>We sent a six-digit code to <b>${waiting.email}</b>. It can take a few minutes. Check your spam folder too.</p>
+${form(c, '/settings/email/confirm', html`${isNew ? html`<input type="hidden" name="new" value="1">` : ''}${codeField(f)}${button('Confirm email', 'wide')}`)}` : ''}
+${unproved ? html`<div class="btns">${action(c, '/settings/email/send', waiting ? `Send a new code to ${u.email}` : 'Email me a code', waiting ? 'quiet' : '', isNew ? { new: '1' } : {})}</div>` : ''}
+<h2>${u.email ? 'Use a different email' : 'Add your email'}</h2>
+${form(c, '/settings/email/change', html`${isNew ? html`<input type="hidden" name="new" value="1">` : ''}${input(f, 'email', 'New email', { type: 'email', auto: 'email', max: 200 })}${input(f, 'pass', 'Current password', { type: 'password', auto: 'current-password' })}${button('Send code', 'quiet')}`)}
+${u.email_verified ? html`<p class="meta">We keep using ${u.email} until you confirm the new one.</p>` : ''}`)
+}
+const emailUrl = (f: Form) => '/settings/email' + (f.raw('new') ? '?new=1' : '')
+accountRoutes.get('/settings/email', (c) => emailPage(c, new Form()))
+accountRoutes.post('/settings/email/send', (c) => {
+  const u = me(c)
+  if (!u.email || u.email_verified) return go(c, '/settings/email')
+  limitCodes(`verify:${u.id}`)
+  sendVerifyCode(u.id, u.email)
+  return go(c, emailUrl(c.get('form')), 'Code sent.')
+})
+accountRoutes.post('/settings/email/change', async (c) => {
+  const u = me(c), f = c.get('form'), email = parseContact(f.raw('email'))?.email
+  if (!email) f.fail('email', 'Enter a full email address.')
+  else if (email === u.email && u.email_verified) f.fail('email', 'This is already your email.')
+  else if (one('SELECT 1 FROM users WHERE email=? AND id<>?', email, u.id)) f.fail('email', 'Another account uses this email.')
+  if (f.ok) await confirmPassword(c, f, 'pass')
+  if (!f.ok) return emailPage(c, f, !!f.raw('new'))
+  limitCodes(`verify:${u.id}`)
+  sendVerifyCode(u.id, email!)
+  return go(c, emailUrl(f), 'Code sent.')
+})
+accountRoutes.post('/settings/email/confirm', (c) => {
+  const u = me(c), f = c.get('form'), email = redeemCode(u.id, 'verify', f.raw('code'))
+  if (!email) f.fail('code', 'That code is wrong or has expired. After five wrong tries you need a new one.')
+  else if (one('SELECT 1 FROM users WHERE email=? AND id<>?', email, u.id)) f.fail('email', 'Another account uses this email.')
+  if (!f.ok) return emailPage(c, f, !!f.raw('new'))
+  update('users', u.id, { email, email_verified: 1 })
+  if (u.email !== email) warn(u, 'The email on your account was changed')
+  return go(c, f.raw('new') ? '/settings/profile?new=1' : '/settings/email', 'Email confirmed.')
 })
 
 function dataPage(c: C, f: Form) {

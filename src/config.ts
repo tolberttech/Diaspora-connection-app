@@ -13,6 +13,9 @@ export const config = {
   dbPath: env.DB_PATH || '',
   /** Set to 1 only behind a reverse proxy that overwrites X-Forwarded-For. */
   trustProxy: env.TRUST_PROXY === '1',
+  /** smtps://user:password@host:465, from any email provider. */
+  smtpUrl: env.SMTP_URL || '',
+  mailFrom: env.MAIL_FROM || '',
 }
 
 export const isHttps = config.publicUrl.startsWith('https://')

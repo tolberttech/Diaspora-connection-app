@@ -12,7 +12,7 @@ sqlite.pragma('foreign_keys = ON')
 sqlite.pragma('busy_timeout = 5000')
 
 /** Append to this list to change the schema. Never edit an entry that has shipped. */
-const migrations = [readFileSync(new URL('./schema.sql', import.meta.url), 'utf8')]
+const migrations = ['schema.sql', '002-email.sql'].map((f) => readFileSync(new URL(f, import.meta.url), 'utf8'))
 
 const version = sqlite.pragma('user_version', { simple: true }) as number
 for (let v = version; v < migrations.length; v++) {

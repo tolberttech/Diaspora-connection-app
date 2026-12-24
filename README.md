@@ -41,8 +41,12 @@ docker exec <container> node scripts/set-role.ts <your phone or email> admin
 | `DATA_DIR` | Where the database and photos live. Default `data`. |
 | `TRUST_PROXY` | Set to `1` only behind a proxy that adds the visitor's address to `X-Forwarded-For`. |
 | `APP_SECRET` | Signs form tokens. Made and saved in `DATA_DIR` if you leave it out. |
+| `SMTP_URL` | Your email provider, for example `smtps://user:password@smtp.provider.example:465`. Write special characters in the password URL-encoded. |
+| `MAIL_FROM` | The sender, for example `Liberia Connect <hello@your-domain.example>`. Needed with `SMTP_URL`. |
 | `APP_NAME` | The name shown everywhere. |
 | `PORT` | Default `3000`. |
+
+**Email.** Any provider with SMTP works. Add the SPF and DKIM records it gives you to your domain, or codes will land in spam. Without `SMTP_URL`, a live site hides the email screens, and members reset passwords with their recovery code. On your own computer, emails are printed in the terminal.
 
 **Back up the whole data folder.** Copy the database with `sqlite3 data/app.db ".backup backup.db"`, not a plain file copy, while the app is running.
 
@@ -80,7 +84,8 @@ Donors pay the organiser directly, by Orange Money, MTN MoMo, bank or payment li
 
 ## Before a public launch
 
-- **Phone numbers and emails aren't verified yet.** That needs an SMS or email service. Until then, password recovery uses the code shown when someone joins.
-- **Notifications appear inside the app only**, not as phone alerts, SMS or email.
+- **Phone numbers aren't verified yet.** That needs an SMS service. Members who join by phone can add and confirm an email, or use the recovery code shown when they join.
+- **Set up email** (see above) and send yourself a test code.
+- **Notifications appear inside the app only**, not as phone alerts, SMS or email. Email is used only for codes and security notices.
 - **Get legal advice** on fundraising rules, and on data protection where your members live. The rules and privacy pages are a starting draft.
 - **Line up moderators** in more than one time zone.

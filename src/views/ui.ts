@@ -112,5 +112,5 @@ export const vouchCount = (id: number) => Number(all('SELECT count(*) n FROM vou
 export function trust(u: Row | undefined, since: string) {
   if (!u) return ''
   const n = vouchCount(u.id)
-  return html`<a class="row-main trust" href="/people/${u.id}">${avatar(u as any)}<span><b>${u.name}</b><span class="meta">${n ? html`Vouched for by ${plural(n, 'member')}` : 'No one has vouched for them yet'} · Joined ${since}</span></span></a>`
+  return html`<a class="row-main trust" href="/people/${u.id}">${avatar(u as any)}<span><b>${u.name}</b><span class="meta">${n ? html`Vouched for by ${plural(n, 'member')}` : 'No one has vouched for them yet'}${u.email_verified ? ' · Email confirmed' : ''} · Joined ${since}</span></span></a>`
 }
