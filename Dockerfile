@@ -1,8 +1,14 @@
+# The full image has a compiler, in case the database driver has no ready-made build for this machine.
+FROM node:22 AS packages
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+
 FROM node:22-slim
 WORKDIR /app
 ENV NODE_ENV=production DATA_DIR=/data
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
+COPY --from=packages /app/node_modules ./node_modules
+COPY package.json ./
 COPY src ./src
 COPY public ./public
 COPY scripts ./scripts

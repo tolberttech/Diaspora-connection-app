@@ -1,0 +1,27 @@
+# The whole site: the app, plus Caddy, which gets and renews the HTTPS certificate by itself.
+# Settings come from a file called .env next to this one. Start from .env.example.
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      PUBLIC_URL: https://${DOMAIN:?Set DOMAIN in .env}
+      TRUST_PROXY: "1"
+      APP_NAME: ${APP_NAME:-Liberia Connect}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+    volumes:
+      - data:/data
+
+  web:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN} --to app:3000
+    ports: ["80:80", "443:443"]
+    volumes:
+      - certificates:/data
+    depends_on: [app]
+
+volumes:
+  data:
+  certificates:

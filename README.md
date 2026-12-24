@@ -23,17 +23,32 @@ npm run typecheck
 
 ## Put it online
 
-```sh
-docker build -t liberia-connect .
-docker run -d -p 3000:3000 -v connect-data:/data \
-  -e PUBLIC_URL=https://your-domain.example -e TRUST_PROXY=1 liberia-connect
-```
+You need a small Linux server with Docker (1 GB of memory is enough to run it, 2 GB is comfortable) and a domain.
 
-Run it behind something that handles HTTPS, such as Caddy, nginx or your host's load balancer. Then join through the website and make yourself the first admin:
+1. At your domain company, add an **A record** for your domain, or a subdomain such as `connect`, pointing at the server's IP address. HTTPS won't work until this has taken effect.
+2. In the server's firewall, allow ports 22, 80 and 443.
+3. On the server:
 
 ```sh
-docker exec <container> node scripts/set-role.ts <your phone or email> admin
+curl -fsSL https://get.docker.com | sh
+git clone https://github.com/tolberttech/Diaspora-connection-app.git
+cd Diaspora-connection-app
+cp .env.example .env
+nano .env                      # your domain and email settings
+docker compose up -d --build
 ```
+
+4. Open your site and join. Then make yourself the first admin:
+
+```sh
+docker compose exec app node scripts/set-role.ts "<your phone or email>" admin
+```
+
+To update later: `git pull && docker compose up -d --build`. To see problems: `docker compose logs app`.
+
+**Never run `docker compose down -v`.** The `-v` erases every member, post and photo.
+
+Not using Compose? Build the `Dockerfile`, keep `/data` on a volume, put HTTPS in front, and set these yourself:
 
 | Setting | Meaning |
 | --- | --- |
@@ -48,7 +63,15 @@ docker exec <container> node scripts/set-role.ts <your phone or email> admin
 
 **Email.** Any provider with SMTP works. Add the SPF and DKIM records it gives you to your domain, or codes will land in spam. Without `SMTP_URL`, a live site hides the email screens, and members reset passwords with their recovery code. On your own computer, emails are printed in the terminal.
 
-**Back up the whole data folder.** Copy the database with `sqlite3 data/app.db ".backup backup.db"`, not a plain file copy, while the app is running.
+**Backups.** Turn on your server company's automatic daily backups, and try restoring one before you launch. To keep a copy elsewhere as well:
+
+```sh
+docker compose stop app
+docker compose cp app:/data ./backup-$(date +%F)
+docker compose start app
+```
+
+That takes the site down for a few seconds. The copy holds private messages, so store it somewhere safe.
 
 Run one copy of the app per database. Rate limits are kept in memory, and SQLite expects one server.
 
