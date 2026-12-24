@@ -50,7 +50,7 @@ safetyRoutes.post('/report', (c) => {
   if (!target || !one(target.t.visible, { me: u.id, id })) throw notFound('item')
   if (!f.ok) return reportPage(c, f)
   limit(`report:${u.id}`, 20, DAY)
-  run("INSERT INTO reports (reporter_id, kind, ref, reason, note, created_at) VALUES (?,?,?,?,?,?) ON CONFLICT (reporter_id, kind, ref) DO UPDATE SET reason=excluded.reason, note=excluded.note, status='open', created_at=excluded.created_at", u.id, kind, id, reason, note, now())
+  run("INSERT INTO reports (reporter_id, kind, ref, reason, note, created_at, snapshot, by_id) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (reporter_id, kind, ref) DO UPDATE SET reason=excluded.reason, note=excluded.note, status='open', created_at=excluded.created_at, snapshot=excluded.snapshot", u.id, kind, id, reason, note, now(), excerpt(target.row.excerpt_text, 600), target.row.by_id)
   notifyMany("SELECT id FROM users WHERE role<>'member' AND status='active'", [], { icon: 'flag', text: `New report about a ${target.t.label}`, url: '/mod', actor: null })
   return go(c, '/', 'Report sent. A moderator will look at it. Thank you for keeping people safe.')
 })
@@ -68,9 +68,14 @@ modRoutes.get('/mod', (c) => {
     const x = load(g.kind, g.ref), by = x?.row.by_id ? one('SELECT * FROM users WHERE id=?', x.row.by_id) : undefined
     const notes = all("SELECT note FROM reports WHERE kind=? AND ref=? AND status='open' AND note<>''", g.kind, g.ref)
     const act = (a: string, label: string, cls = 'quiet', confirm = '') => action(c, '/mod/act', label, cls, { kind: g.kind, id: String(g.ref), act: a }, confirm)
-    if (!x) return html`<li class="card"><p>This was already deleted by its author.</p>${act('dismiss', 'Clear')}</li>`
+    const first = one("SELECT snapshot, by_id FROM reports WHERE kind=? AND ref=? AND status='open' ORDER BY id LIMIT 1", g.kind, g.ref)!
+    if (!x) {
+      const author = first.by_id ? one('SELECT * FROM users WHERE id=?', first.by_id) : undefined
+      return html`<li class="card"><p><b>Deleted by its author after it was reported.</b> It said:</p><blockquote>${first.snapshot || 'Photo'}</blockquote>${author ? html`<p>By <a href="/mod/members?q=${encodeURIComponent(author.name)}">${author.name}</a></p>` : ''}${act('dismiss', 'Clear')}</li>`
+    }
+    const changed = first.snapshot && first.snapshot !== excerpt(x.row.excerpt_text, 600)
     return html`<li class="card"><p><b>${plural(g.n, 'report')} about a ${x.t.label}</b> <span class="meta">${ago(g.latest)}</span></p><p>${g.reasons.split(',').map((r: string) => html`<span class="tag red">${REASONS.find((k) => k[0] === r)?.[1] ?? r}</span> `)}</p>
-<blockquote>${excerpt(x.row.excerpt_text, 600)}</blockquote>${x.row.photo_id && g.kind !== 'user' ? photo(c, x.row.photo_id, 'Reported photo') : ''}${notes.map((n) => html`<p class="meta">Reporter: “${n.note}”</p>`)}${by ? html`<p>By <a href="/mod/members?q=${encodeURIComponent(by.name)}">${by.name}</a>${by.status === 'suspended' ? ' (suspended)' : ''}</p>` : ''}
+<blockquote>${excerpt(x.row.excerpt_text, 600)}</blockquote>${changed ? html`<p class="meta"><b>Edited since the report.</b> It first said:</p><blockquote>${first.snapshot}</blockquote>` : ''}${x.row.photo_id && g.kind !== 'user' ? photo(c, x.row.photo_id, 'Reported photo') : ''}${notes.map((n) => html`<p class="meta">Reporter: “${n.note}”</p>`)}${by ? html`<p>By <a href="/mod/members?q=${encodeURIComponent(by.name)}">${by.name}</a>${by.status === 'suspended' ? ' (suspended)' : ''}</p>` : ''}
 <div class="btns">${g.kind === 'user' ? '' : act('hide', 'Hide it', '')}${by && by.role === 'member' && by.status === 'active' ? act('suspend', g.kind === 'user' ? 'Suspend' : 'Hide it and suspend them', 'danger', `Suspend ${by.name}? They’ll be logged out and everything they posted will be hidden.`) : ''}${act('dismiss', 'Nothing wrong')}</div></li>`
   })}</ul>` : empty('No open reports.')}`)
 })

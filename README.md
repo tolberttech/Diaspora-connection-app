@@ -98,7 +98,7 @@ Run one copy of the app per database. Rate limits are kept in memory, and SQLite
 - Passwords are hashed with scrypt. Sessions are random tokens, stored only as hashes.
 - Every form carries a signed token, and requests from other sites are refused. A strict content security policy blocks injected scripts.
 - Uploaded photos are re-encoded, which removes GPS data. Photos follow the privacy of their post.
-- Logging out clears the pages saved on that phone.
+- Logging out clears the pages saved on that phone and stops its alerts. Alerts never include the words of a message.
 - Members can report, block and vouch for people. Moderators can hide content and suspend accounts, and each action is logged.
 
 ### Donations
@@ -109,6 +109,6 @@ Donors pay the organiser directly, by Orange Money, MTN MoMo, bank or payment li
 
 - **Phone numbers aren't verified yet.** That needs an SMS service. Members who join by phone can add and confirm an email, or use the recovery code shown when they join.
 - **Set up email** (see above) and send yourself a test code.
-- **Notifications appear inside the app only**, not as phone alerts, SMS or email. Email is used only for codes and security notices.
+- **Phone alerts need HTTPS**, so they work once the site has its domain. On an iPhone, members must first add the app to their Home Screen.
 - **Get legal advice** on fundraising rules, and on data protection where your members live. The rules and privacy pages are a starting draft.
 - **Line up moderators** in more than one time zone.

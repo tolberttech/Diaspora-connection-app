@@ -39,11 +39,11 @@ export function postCard(c: C, p: Row, full = false) {
   const long = !full && p.body.length > 600
   return html`<article class="post ${p.kind === 'announcement' ? 'announce' : ''}" id="p${p.id}">
 <header><a class="row-main" href="/people/${p.author_id}">${avatar({ name: p.name, county: p.county, photo_id: p.avatar_id })}<span><b>${p.name}</b>
-<span class="meta">${p.group_name ? p.group_name : html`${icon(ic, 'xs')} ${label}`} · ${ago(p.created_at)}</span></span></a>${p.kind !== 'update' ? html`<span class="tag">${p.kind === 'news' ? 'News' : 'Announcement'}</span>` : ''}</header>
+<span class="meta">${p.group_name ? p.group_name : html`${icon(ic, 'xs')} ${label}`} · ${ago(p.created_at)}${p.edited_at ? ' · edited' : ''}</span></span></a>${p.kind !== 'update' ? html`<span class="tag">${p.kind === 'news' ? 'News' : 'Announcement'}</span>` : ''}</header>
 ${prose(long ? excerpt(p.body, 500) : p.body)}${long ? html`<p><a href="/posts/${p.id}">Read the rest</a></p>` : ''}
 ${photo(c, p.photo_id, `Photo from ${p.name}`)}
 <footer>${likeButton(c, p)}<a class="act" href="/posts/${p.id}#comments">${icon('comment')}<span>${p.comments || ''}</span><span class="vh">${full ? 'Comments' : 'Open comments'}</span></a><span class="grow"></span>
-${p.author_id === me(c).id ? action(c, `/posts/${p.id}/delete`, 'Delete', 'link', {}, 'Delete this post and its comments?') : report('post', p.id)}</footer></article>`
+${p.author_id === me(c).id ? html`<a class="quiet-link" href="/posts/${p.id}/edit">Edit</a>${action(c, `/posts/${p.id}/delete`, 'Delete', 'link', {}, 'Delete this post and its comments?')}` : report('post', p.id)}</footer></article>`
 }
 
 export function composer(c: C, f: Form, group?: Row) {
@@ -147,6 +147,21 @@ feedRoutes.post('/posts/:id/like', (c) => {
   }
   if (c.req.header('x-fetch')) return c.json({ liked: !p.liked, likes: count('SELECT count(*) FROM likes WHERE post_id=?', p.id) })
   return go(c, back(c, '/') + `#p${p.id}`)
+})
+
+const mine = (c: C) => {
+  const p = visiblePost(c)
+  if (p.author_id !== me(c).id) throw notFound('post')
+  return p
+}
+const editPage = (c: C, id: number, f: Form) => page(c, { title: 'Edit post', section: 'home', cls: 'narrow', status: f.ok ? 200 : 400 }, html`<h1>Edit post</h1>${problems(f)}
+${form(c, `/posts/${id}/edit`, html`${area(f, 'body', 'Your post', { max: 5000, rows: 8, hint: 'It will be marked as edited. Who can see it stays the same.' })}<div class="btns">${button('Save')}${linkBtn(`/posts/${id}`, 'Cancel', 'quiet')}</div>`)}`)
+feedRoutes.get('/posts/:id/edit', (c) => { const p = mine(c); return editPage(c, p.id, new Form({ body: p.body })) })
+feedRoutes.post('/posts/:id/edit', (c) => {
+  const p = mine(c), f = c.get('form'), body = f.text('body', { label: 'a message', max: 5000 })
+  if (!f.ok) return editPage(c, p.id, f)
+  if (body !== p.body) { run('UPDATE posts SET body=?, edited_at=? WHERE id=?', body, now(), p.id); index('post', p.id, '', body) }
+  return go(c, `/posts/${p.id}`, 'Post saved.')
 })
 
 feedRoutes.post('/posts/:id/delete', (c) => {

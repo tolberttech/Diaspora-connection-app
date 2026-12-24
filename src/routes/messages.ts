@@ -3,10 +3,12 @@ import { all, count, insert, one, run, tx, type Row } from '../db.ts'
 import { directKey, linkBetween, messageBarrier, notBlocked } from '../lib/access.ts'
 import { ago, clock, DAY, dayName, isoDay, MIN, now, excerpt } from '../lib/format.ts'
 import { Form, go, idParam, limit, me, notFound, Oops, query, type C, type Env, type User } from '../lib/http.ts'
+import { dropPhoto, savePhoto } from '../lib/media.ts'
 import { notify } from '../lib/notify.ts'
+import { push } from '../lib/push.ts'
 import { randomId } from '../lib/auth.ts'
 import { page } from '../views/layout.ts'
-import { action, avatar, button, empty, form, head, html, icon, input, linkBtn, older, problems, prose, report } from '../views/ui.ts'
+import { action, avatar, button, empty, form, head, html, icon, input, linkBtn, older, photo, problems, prose, report } from '../views/ui.ts'
 
 export const messageRoutes = new Hono<Env>()
 const PAGE = 30
@@ -46,7 +48,7 @@ const otherIn = (v: Row, u: User) => one('SELECT u.* FROM conversation_members m
 messageRoutes.get('/messages', (c) => {
   const u = me(c)
   const rows = all(`SELECT v.*, g.name AS group_name, g.county AS group_county, o.name AS other_name, o.county, o.photo_id,
-      l.body, l.sender_id, l.created_at AS sent_at, s.name AS sender,
+      l.body, l.photo_id AS sent_photo, l.sender_id, l.created_at AS sent_at, s.name AS sender,
       (SELECT count(*) FROM messages x WHERE x.conversation_id=v.id AND x.id>max(m.last_read, m.joined_after) AND x.sender_id<>@me AND x.hidden=0) AS unread
     FROM conversation_members m JOIN conversations v ON v.id=m.conversation_id
     LEFT JOIN groups g ON g.id=v.group_id
@@ -59,7 +61,7 @@ messageRoutes.get('/messages', (c) => {
 ${rows.length ? html`<ul class="rows">${rows.map((v) => {
     const title = v.group_name ?? (v.title || v.other_name || 'Former member')
     return html`<li class="row ${v.unread ? 'unread' : ''}"><a class="row-main" href="/messages/${v.id}">${avatar({ name: title, county: v.group_county ?? v.county, photo_id: v.photo_id })}<span><b>${title}</b>
-<span class="meta one-line">${v.body ? html`${v.sender_id === u.id ? 'You: ' : v.kind === 'direct' ? '' : v.sender.split(' ')[0] + ': '}${excerpt(v.body, 80)}` : 'No messages yet'}</span></span></a><span class="row-end"><span class="meta">${v.sent_at ? ago(v.sent_at) : ''}</span>${v.unread ? html`<span class="badge">${v.unread}</span>` : ''}</span></li>`
+<span class="meta one-line">${v.sender_id ? html`${v.sender_id === u.id ? 'You: ' : v.kind === 'direct' ? '' : v.sender.split(' ')[0] + ': '}${excerpt(v.body, 80) || 'Photo'}` : 'No messages yet'}</span></span></a><span class="row-end"><span class="meta">${v.sent_at ? ago(v.sent_at) : ''}</span>${v.unread ? html`<span class="badge">${v.unread}</span>` : ''}</span></li>`
   })}</ul>` : empty('No messages yet. Open someone’s profile to write to them, or start a group chat.', linkBtn('/people/connections', 'Choose someone'))}`)
 })
 
@@ -124,17 +126,17 @@ messageRoutes.post('/messages/:id/leave', (c) => {
 
 // ---------------------------------------------------------------- a conversation
 function load(v: Row, u: User, { after = 0, before = 0 }) {
-  const rows = all(`SELECT m.*, u.name, u.county, u.photo_id FROM messages m JOIN users u ON u.id=m.sender_id
+  const rows = all(`SELECT m.*, u.name FROM messages m JOIN users u ON u.id=m.sender_id
     WHERE m.conversation_id=@id AND m.hidden=0 AND m.id>@after AND ${notBlocked('m.sender_id')} ${before ? 'AND m.id<@before' : ''} ORDER BY m.id ${after ? 'ASC' : 'DESC'} LIMIT ${after ? 200 : PAGE + 1}`,
     { id: v.id, me: u.id, after: Math.max(after, v.joined_after), ...(before && { before }) })
   return after ? rows : rows.reverse()
 }
-const bubble = (m: Row, u: User, named: boolean) => html`<li class="msg ${m.sender_id === u.id ? 'mine' : ''}" data-id="${m.id}" data-cid="${m.sender_id === u.id ? m.client_id : ''}">${named && m.sender_id !== u.id ? html`<a class="who" href="/people/${m.sender_id}">${m.name}</a>` : ''}${prose(m.body)}<span class="meta">${clock(m.created_at, u.timezone)}${m.sender_id === u.id ? '' : html` · ${report('message', m.id)}`}</span></li>`
-function bubbles(rows: Row[], v: Row, u: User, lastDay = '') {
+const bubble = (c: C, m: Row, u: User, named: boolean) => html`<li class="msg ${m.sender_id === u.id ? 'mine' : ''}" data-id="${m.id}" data-cid="${m.sender_id === u.id ? m.client_id : ''}">${named && m.sender_id !== u.id ? html`<a class="who" href="/people/${m.sender_id}">${m.name}</a>` : ''}${photo(c, m.photo_id, `Photo from ${m.name}`)}${m.body ? prose(m.body) : ''}<span class="meta">${clock(m.created_at, u.timezone)} · ${m.sender_id === u.id ? html`<a class="quiet-link" href="/messages/delete/${m.id}">Delete</a>` : report('message', m.id)}</span></li>`
+function bubbles(c: C, rows: Row[], v: Row, u: User, lastDay = '') {
   return rows.map((m) => {
     const day = isoDay(m.created_at, u.timezone), fresh = day !== lastDay
     lastDay = day
-    return html`${fresh ? html`<li class="day" data-day="${day}">${day === isoDay(now(), u.timezone) ? 'Today' : dayName(m.created_at, u.timezone)}</li>` : ''}${bubble(m, u, v.kind !== 'direct')}`
+    return html`${fresh ? html`<li class="day" data-day="${day}">${day === isoDay(now(), u.timezone) ? 'Today' : dayName(m.created_at, u.timezone)}</li>` : ''}${bubble(c, m, u, v.kind !== 'direct')}`
   })
 }
 function markRead(v: Row, u: User, rows: Row[]) {
@@ -158,9 +160,9 @@ messageRoutes.get('/messages/:id{[0-9]+}', (c) => {
 <a class="row-main" href="${href}">${avatar({ name: title, county: group?.county ?? other?.county, photo_id: other?.photo_id }, 'sm')}<h1>${title}</h1></a></header>
 ${stranger ? html`<p class="notice">You're not connected with ${other!.name.split(' ')[0]}. Don't send money or codes to someone you haven't confirmed you know.</p>` : ''}
 ${older(more ? `/messages/${v.id}?before=${rows[0]!.id}` : null, 'Show older messages')}
-<ol class="msgs" id="msgs" data-url="/messages/${v.id}" ${before ? 'data-old' : ''} aria-live="polite">${bubbles(rows, v, u)}</ol>
+<ol class="msgs" id="msgs" data-url="/messages/${v.id}" ${before ? 'data-old' : ''} aria-live="polite">${bubbles(c, rows, v, u)}</ol>
 ${before ? html`<p class="center"><a href="/messages/${v.id}">Go to newest</a></p>` : ''}
-${barrier ? html`<p class="notice">${barrier}</p>` : form(c, `/messages/${v.id}`, html`<input type="hidden" name="client_id" value="${randomId(9)}"><label class="grow"><span class="vh">Message</span><textarea name="body" rows="1" maxlength="4000" required placeholder="Message" data-draft="v${v.id}"></textarea></label><button class="btn send" aria-label="Send">${icon('send')}</button>`, { cls: 'chat-form', attrs: html`id="chat"` })}`)
+${barrier ? html`<p class="notice">${barrier}</p>` : form(c, `/messages/${v.id}`, html`<label class="attach"><span class="vh">Add a photo</span><input type="file" name="photo" accept="image/*" data-shrink>${icon('image')}</label><label class="grow"><span class="vh">Message</span><textarea name="body" rows="1" maxlength="4000" placeholder="Message" data-draft="v${v.id}"></textarea></label><button class="btn send" aria-label="Send">${icon('send')}</button>`, { cls: 'chat-form', upload: true, attrs: html`id="chat"` })}`)
 })
 
 messageRoutes.get('/messages/:id/new', (c) => {
@@ -168,29 +170,58 @@ messageRoutes.get('/messages/:id/new', (c) => {
   const rows = load(v, u, { after: Math.max(after, 1) })
   if (!rows.length) return c.body(null, 204)
   markRead(v, u, rows)
-  return c.html(html`${bubbles(rows, v, u, query(c, 'day'))}`)
+  return c.html(html`${bubbles(c, rows, v, u, query(c, 'day'))}`)
 })
 
-messageRoutes.post('/messages/:id', (c) => {
+messageRoutes.get('/messages/delete/:id', (c) => {
+  const m = mineToDelete(c)
+  return page(c, { title: 'Delete message', section: 'chat', cls: 'narrow' }, html`${head('Delete this message?', '', 'It disappears for everyone in the chat. Someone may already have read it.')}
+<blockquote>${m.body || 'Photo'}</blockquote><div class="btns">${action(c, `/messages/delete/${m.id}`, 'Delete for everyone', 'danger')}${linkBtn(`/messages/${m.conversation_id}`, 'Keep it', 'quiet')}</div>`)
+})
+messageRoutes.post('/messages/delete/:id', (c) => {
+  const m = mineToDelete(c)
+  run('DELETE FROM messages WHERE id=?', m.id)
+  dropPhoto(m.photo_id)
+  return go(c, `/messages/${m.conversation_id}`, 'Message deleted.')
+})
+function mineToDelete(c: C) {
+  const m = one('SELECT * FROM messages WHERE id=? AND sender_id=?', idParam(c), me(c).id)
+  if (!m) throw notFound('message')
+  return m
+}
+
+/** One alert per conversation until it's opened, or half an hour passes. */
+function alertMembers(v: Row, u: User) {
+  const ids = all(`SELECT m.user_id FROM conversation_members m WHERE m.conversation_id=@v AND m.user_id<>@me AND ${notBlocked('m.user_id')} AND NOT EXISTS (
+    SELECT 1 FROM messages x WHERE x.conversation_id=@v AND x.id>max(m.last_read, m.joined_after) AND x.sender_id<>m.user_id AND x.created_at>@since
+    AND x.id<(SELECT max(id) FROM messages WHERE conversation_id=@v))`, { v: v.id, me: u.id, since: now() - 30 * MIN }).map((r) => r.user_id)
+  const place = v.kind === 'direct' ? '' : ` in ${v.kind === 'group' ? one('SELECT name FROM groups WHERE id=?', v.group_id)!.name : v.title}`
+  push(ids, 'messages', { title: `${u.name} sent a message${place}`, url: `/messages/${v.id}` })
+}
+
+messageRoutes.post('/messages/:id', async (c) => {
   const u = me(c), v = access(c), f = c.get('form')
   if (v.kind === 'direct') {
     const barrier = messageBarrier(u, otherIn(v, u))
     if (barrier) throw new Oops(403, barrier)
   }
-  const client_id = f.raw('client_id').slice(0, 64) || randomId(9)
+  // Only the script's own sends carry an id. Plain forms are protected by the one-time number every form has.
+  const client_id = (c.req.header('x-fetch') && f.raw('client_id').slice(0, 64)) || randomId(9)
   const known = one('SELECT id FROM messages WHERE sender_id=? AND client_id=?', u.id, client_id)
   if (!known) {
     limit(`msg:${u.id}`, 40, MIN)
-    const body = f.text('body', { label: 'a message', max: 4000 })
-    if (!f.ok) throw new Oops(400, f.errors.body!)
+    const body = f.text('body', { label: 'a message', max: 4000, optional: !!f.file('photo') })
+    const photo_id = await savePhoto(f, 'photo', u, 'post')
+    if (!f.ok) throw new Oops(400, Object.values(f.errors)[0]!)
     tx(() => {
-      insert('messages', { conversation_id: v.id, sender_id: u.id, body, client_id, created_at: now() })
+      insert('messages', { conversation_id: v.id, sender_id: u.id, body, photo_id, client_id, created_at: now() })
       run('UPDATE conversations SET last_at=? WHERE id=?', now(), v.id)
     })
+    alertMembers(v, u)
   }
   if (!c.req.header('x-fetch')) return go(c, `/messages/${v.id}#chat`)
   // Send back everything the page hasn't seen, so a message that arrived just before this one isn't skipped.
   const rows = load(v, u, { after: Math.max(Number(f.raw('after')) || 0, 1) })
   markRead(v, u, rows)
-  return c.html(html`${bubbles(rows, v, u, f.raw('day').slice(0, 10))}`)
+  return c.html(html`${bubbles(c, rows, v, u, f.raw('day').slice(0, 10))}`)
 })

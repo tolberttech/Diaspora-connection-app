@@ -20,6 +20,7 @@ import { workPublic, workRoutes } from './routes/work.ts'
 import { eventPublic, eventRoutes } from './routes/events.ts'
 import { fundPublic, fundRoutes } from './routes/fundraisers.ts'
 import { modRoutes, safetyRoutes } from './routes/safety.ts'
+import { extraRoutes, invitePublic } from './routes/extras.ts'
 import { mediaRoutes, publicRoutes, searchRoutes } from './routes/misc.ts'
 
 export const app = new Hono<Env>()
@@ -119,6 +120,7 @@ setInterval(sweep, DAY / 4).unref()
 // ---- Open to everyone
 app.route('/', publicRoutes)
 app.route('/', authRoutes)
+app.route('/', invitePublic)
 app.route('/', mediaRoutes)
 app.route('/', workPublic)
 app.route('/', eventPublic)
@@ -131,7 +133,7 @@ app.use(async (c, next) => {
   const to = c.req.method === 'GET' ? safePath(c.req.path + (new URL(c.req.url).search || '')) : '/'
   return c.redirect('/login' + (to === '/' ? '' : `?next=${encodeURIComponent(to)}`), 303)
 })
-for (const r of [feedRoutes, accountRoutes, peopleRoutes, groupRoutes, messageRoutes, workRoutes, eventRoutes, fundRoutes, searchRoutes, safetyRoutes]) app.route('/', r)
+for (const r of [feedRoutes, accountRoutes, peopleRoutes, groupRoutes, messageRoutes, workRoutes, eventRoutes, fundRoutes, searchRoutes, safetyRoutes, extraRoutes]) app.route('/', r)
 
 app.use('/mod/*', async (c, next) => { if (!isMod(c.get('user'))) throw new Oops(404, "We couldn't find that page."); await next() })
 app.route('/', modRoutes)

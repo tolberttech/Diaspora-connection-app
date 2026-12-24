@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { config } from '../config.ts'
 import { all, one, run, type Row } from '../db.ts'
-import { eventVisible, fundraiserVisible, listingVisible, locationFor, personListed, postVisible } from '../lib/access.ts'
+import { eventVisible, fundraiserVisible, listingVisible, locationFor, notBlocked, personListed, postVisible } from '../lib/access.ts'
 import { ago, dateTime, dayLabel, excerpt, isoDay, now, slug } from '../lib/format.ts'
 import { go, me, notFound, query, type Env } from '../lib/http.ts'
 import { photoInfo, readPhoto } from '../lib/media.ts'
@@ -49,7 +49,7 @@ publicRoutes.get('/rules', (c) => page(c, { title: 'Community rules', cls: 'narr
 publicRoutes.get('/privacy', (c) => page(c, { title: 'Privacy', cls: 'narrow' }, html`<article class="detail text">${head('Privacy notice')}
 <h2>What we keep</h2><p>Your name, phone number or email, what you add to your profile, what you post and send, the browser you log in from, and records of donations you pledge.</p>
 <h2>Who sees it</h2><ul><li>Posts go only to the audience you pick.</li><li>Your phone number or email is shown to family only, unless you change it. Your home town and county are shown to members.</li><li>Jobs, businesses, events and approved projects can be seen by anyone with the link, including your name.</li><li>Moderators can read posts and messages that someone reports. They have no screen for reading other private messages.</li></ul>
-<h2>What we don't do</h2><p>There are no ads and no trackers, and we don't sell data. If you give an email address, our email provider handles it to deliver codes and security notices. Messages are not end-to-end encrypted: whoever runs this server could technically read them.</p>
+<h2>What we don't do</h2><p>There are no ads and no trackers, and we don't sell data. If you turn on phone alerts, they travel through your browser's alert service (Google, Mozilla, Microsoft or Apple), encrypted, and never include what a message says. If you give an email address, our email provider handles it to deliver codes and security notices. Messages are not end-to-end encrypted: whoever runs this server could technically read them.</p>
 <h2>On your phone</h2><p>Pages you visit are saved on your phone so they open without internet. Logging out clears them. Always log out on a shared phone.</p>
 <h2>Your choices</h2><p>You can change who sees your details, download your data, or delete your account at any time from the menu.</p></article>`))
 
@@ -62,6 +62,8 @@ mediaRoutes.get('/media/:id', async (c) => {
     // Moderators also see photos on posts that someone reported.
     const reported = u.role === 'member' ? '0' : "EXISTS (SELECT 1 FROM reports r WHERE r.kind='post' AND r.ref=p.id)"
     const allowed = m.scope === 'member' || m.owner_id === u.id || one(`SELECT 1 FROM posts p WHERE p.photo_id=@id AND (${postVisible} OR ${reported})`, { id, me: u.id })
+      || one(`SELECT 1 FROM messages x JOIN conversation_members q ON q.conversation_id=x.conversation_id AND q.user_id=@me WHERE x.photo_id=@id AND x.hidden=0 AND x.id>q.joined_after AND ${notBlocked('x.sender_id')}`, { id, me: u.id })
+      || (u.role !== 'member' && one("SELECT 1 FROM messages x JOIN reports r ON r.kind='message' AND r.ref=x.id WHERE x.photo_id=?", id))
     if (!allowed) throw notFound('photo')
   }
   const body = await readPhoto(id, c.req.query('s') === 'thumb' ? 'thumb' : 'full').catch(() => { throw notFound('photo') })

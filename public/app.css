@@ -143,7 +143,9 @@ progress{appearance:none;-webkit-appearance:none;width:100%;height:10px;border:0
 .mine{align-self:flex-end;background:var(--tint);border-color:transparent;border-radius:14px 4px 14px 14px}.mine .meta{display:block;text-align:right}.pending{opacity:.75}.failed{border-color:var(--red)}
 .who{font-size:.85rem;font-weight:650;text-decoration:none}
 .day{align-self:center;color:var(--soft);font-size:.8rem;margin:10px 0 4px}
-.chat-form{display:flex;gap:8px;align-items:flex-end;position:sticky;bottom:0;background:var(--bg);padding:8px 0 calc(8px + env(safe-area-inset-bottom))}.chat-form textarea{resize:none;max-height:130px}.send{width:48px;height:46px;padding:0;flex:none}
+.chat-form{display:flex;gap:8px;align-items:flex-end;position:sticky;bottom:0;background:var(--bg);padding:8px 0 calc(8px + env(safe-area-inset-bottom))}.chat-form textarea{resize:none;max-height:130px}.attach{display:grid;place-items:center;width:44px;height:46px;flex:none;border-radius:var(--r);color:var(--soft);cursor:pointer;position:relative}.attach input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}.attach.on{background:var(--green-tint);color:var(--green)}.attach:focus-within{outline:3px solid var(--link)}.msg .photo img{width:auto;max-height:300px}
+.share-link{margin-top:20px}.share-link~form{margin-top:14px}.invite~.btn{margin:8px 0 12px}h1+form{margin-top:14px}.invite{display:flex;gap:14px;align-items:center;margin:8px 0 14px}
+.send{width:48px;height:46px;padding:0;flex:none}
 
 /* Landing */
 .hero{padding:20px 0 24px}.hero h1{font-size:clamp(2rem,9vw,3.1rem);line-height:1.04;font-weight:800;letter-spacing:-.035em}.hero p{font-size:1.08rem;margin-top:14px;max-width:34em}.hero .meta{font-size:.9rem}

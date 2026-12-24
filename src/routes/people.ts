@@ -34,7 +34,8 @@ peopleRoutes.get('/people', (c) => {
   return page(c, { title: 'Find people', section: 'people', at: '/people' }, html`${peopleTabs('find')}<h1 class="vh">Find people</h1>
 ${filters('/people', html`${searchBox(q, 'Name, skill, school, church')}${pickOne('county', 'Home county', COUNTIES, county, 'Any county')}${pickOne('country', 'Lives in', COUNTRIES, country, 'Any country')}`)}
 ${rows.length ? html`<ul class="rows">${rows.slice(0, SIZE).map((p) => personLine(p, subline(p, u.id)))}</ul>` : empty(q || county || country ? 'No one matches. Try fewer filters, or a shorter word.' : 'You’re one of the first here. Share the app with family to bring them in.')}
-${older(more ? `/people?${qs}` : null, 'Show more')}`)
+${older(more ? `/people?${qs}` : null, 'Show more')}
+<p class="center">Someone missing? <a href="/invite">Invite them</a></p>`)
 })
 
 const pair = (a: number, b: number) => [Math.min(a, b), Math.max(a, b)] as const
@@ -50,7 +51,8 @@ peopleRoutes.get('/people/connections', (c) => {
 ${asks.length ? html`<h2>Waiting for your answer</h2><ul class="rows">${asks.map((p) => html`<li class="row wrap">${html`<a class="row-main" href="/people/${p.id}">${avatar(p as any)}<span><b>${p.name}</b><span class="meta">${p.ask_kind === 'family' ? 'Says you’re family' : 'Wants to connect'}</span></span></a>`}
 <span class="btns">${action(c, `/people/${p.id}/accept`, p.ask_kind === 'family' ? 'Yes, family' : 'Accept', '')}${action(c, `/people/${p.id}/decline`, 'Decline')}</span></li>`)}</ul>` : ''}
 ${block('Family', mine.filter((p) => p.link === 'family'))}${block('Connections', mine.filter((p) => p.link === 'friend'))}
-${!asks.length && !mine.length ? empty('No connections yet. Find family and friends, then send a request.', linkBtn('/people', 'Find people')) : ''}`)
+${!asks.length && !mine.length ? empty('No connections yet. Find family and friends, then send a request.', linkBtn('/people', 'Find people')) : ''}
+<div class="btns">${linkBtn('/invite', 'Invite family and friends', 'quiet')}</div>`)
 })
 
 function person(c: C) {

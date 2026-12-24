@@ -83,6 +83,28 @@
     b.disabled = false
   }, true)
 
+  // ---- phone alerts
+  const alerts = $('#push')
+  if (alerts && 'PushManager' in window && 'serviceWorker' in navigator && 'Notification' in window) {
+    const b = $('button', alerts), note = $('#push-note'), f = $('form', alerts)
+    const blocked = 'Alerts are blocked for this site. Allow notifications in your browser’s site settings, then come back.'
+    b.hidden = Notification.permission === 'denied'
+    if (b.hidden) note.textContent = blocked; else note.hidden = true
+    b.addEventListener('click', async () => {
+      b.disabled = true; note.hidden = true
+      try {
+        if (await Notification.requestPermission() !== 'granted') { note.textContent = blocked; note.hidden = false; b.disabled = false; return }
+        const reg = await navigator.serviceWorker.ready, key = Uint8Array.from(atob(alerts.dataset.key.replace(/-/g, '+').replace(/_/g, '/')), (x) => x.charCodeAt(0))
+        // Start clean, so a subscription left by someone else on this phone is never reused.
+        await (await reg.pushManager.getSubscription())?.unsubscribe()
+        const s = (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })).toJSON()
+        f.elements.endpoint.value = s.endpoint; f.elements.p256dh.value = s.keys.p256dh; f.elements.auth.value = s.keys.auth
+        f.submit()
+      } catch { note.textContent = 'Alerts couldn’t be turned on. Check your connection and try again.'; note.hidden = false; b.disabled = false }
+    })
+  }
+  $('.share-link input')?.addEventListener('focus', (e) => e.target.select())
+
   // ---- unread counts, only while the page is in view
   if (user) setInterval(async () => {
     if (document.hidden || !navigator.onLine) return
@@ -141,14 +163,17 @@
   if (form) {
     ;(store.get(key) || []).forEach(pending)
     form.addEventListener('submit', (e) => {
+      const body = box.value.trim(), pic = form.elements.photo.files.length
+      if (pic && !old) return // photos go as an ordinary form
       e.preventDefault(); e.stopPropagation()
-      const body = box.value.trim(); if (!body) return
+      if (!body) return
       if (old) return void (location.href = url)
       const m = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 10), body }
       store.set(key, [...(store.get(key) || []), m])
       if (!(store.get(key) || []).some((x) => x.id === m.id)) return form.submit() // storage is full or off
       pending(m); box.value = ''; box.dispatchEvent(new Event('input')); bottom(); flush(); wait = 4000; plan()
     })
+    form.elements.photo.addEventListener('change', (e) => e.target.parentNode.classList.toggle('on', !!e.target.files.length))
     const grow = () => { box.style.height = 'auto'; box.style.height = Math.min(130, box.scrollHeight + 2) + 'px' }
     box.addEventListener('input', grow); grow()
     // Enter sends on a computer. On a phone it starts a new line, and the button sends.

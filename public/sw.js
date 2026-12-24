@@ -40,5 +40,23 @@ addEventListener('fetch', (e) => {
   if (req.method === 'POST') { if (/^\/(logout|login|register|recover|settings\/data\/delete)$/.test(url.pathname)) e.waitUntil(caches.delete(PAGES)); return }
   if (req.method !== 'GET') return
   if (url.pathname.startsWith('/s/')) return e.respondWith(caches.match(req).then((r) => r || fetch(req)))
-  if (req.mode === 'navigate' && !/^\/(media|settings|notifications|mod|donations|recover|sw\.js)/.test(url.pathname) && !url.pathname.endsWith('.ics')) e.respondWith(visit(e))
+  if (req.mode === 'navigate' && !/^\/(media|settings|notifications|join|invite|messages\/delete|mod|donations|recover|sw\.js)/.test(url.pathname) && !url.pathname.endsWith('.ics')) e.respondWith(visit(e))
+})
+
+addEventListener('push', (e) => e.waitUntil((async () => {
+  let a = {}
+  try { a = e.data.json() } catch {}
+  const url = typeof a.url === 'string' && a.url.startsWith('/') ? a.url : '/notifications'
+  // Already looking at that conversation: no need to interrupt.
+  const open = await clients.matchAll({ type: 'window' })
+  if (open.some((w) => w.focused && new URL(w.url).pathname === url)) return
+  await registration.showNotification(a.title || 'Something new', { tag: url, icon: '/s/icon-192.png', data: url })
+})()))
+addEventListener('notificationclick', (e) => {
+  e.notification.close()
+  e.waitUntil((async () => {
+    const url = new URL(e.notification.data || '/', location.origin).href
+    for (const w of await clients.matchAll({ type: 'window' })) try { await w.focus(); return await w.navigate(url) } catch {}
+    return clients.openWindow(url)
+  })())
 })

@@ -13,14 +13,17 @@ import { indexPerson, unindex, type SearchKind } from '../lib/search.ts'
 import { page } from '../views/layout.ts'
 import { action, area, avatar, button, countrySelect, countySelect, form, head, html, input, linkBtn, problems, radios, select, tick, upload } from '../views/ui.ts'
 
+import { inviter, welcomeInvited } from './extras.ts'
+
 export const authRoutes = new Hono<Env>()
 
 const CONTACT_HINT = 'Liberian numbers can start with 0. For other countries, start with + and the country code.'
 const contactField = (f: Form, hint: string = CONTACT_HINT) => input(f, 'contact', 'Phone number or email', { auto: 'username', max: 200, hint })
 
 function registerPage(c: C, f: Form) {
+  const invite = f.raw('invite') || query(c, 'invite'), as = f.raw('as') || query(c, 'as'), host = inviter(invite)
   return page(c, { title: 'Join', cls: 'narrow', status: f.ok ? 200 : 400 }, html`${head('Join ' + config.appName)}
-${problems(f)}${form(c, '/register', html`
+${host ? html`<p class="notice">${host.name} invited you.</p>` : ''}${problems(f)}${form(c, '/register', html`${host ? html`<input type="hidden" name="invite" value="${invite}"><input type="hidden" name="as" value="${as}">` : ''}
 ${input(f, 'name', 'Your full name', { auto: 'name', max: 80, hint: 'Use the name family and friends know you by.' })}
 ${contactField(f)}
 ${input(f, 'password', 'Password', { type: 'password', auto: 'new-password', hint: 'At least 8 characters. Three or four unrelated words work well.' })}
@@ -61,6 +64,7 @@ authRoutes.post('/register', async (c) => {
     return registerPage(c, f)
   }
   indexPerson(id)
+  welcomeInvited(id, name, f.raw('invite'), f.raw('as'))
   startSession(c, id)
   const prove = !!contact!.email && mailOn()
   if (prove) sendVerifyCode(id, contact!.email!)
@@ -201,8 +205,8 @@ accountRoutes.get('/menu', (c) => {
   const u = me(c)
   const pendingMentees = count("SELECT count(*) FROM mentorships WHERE mentor_id=? AND status='pending'", u.id)
   const groups: [string, [string, string][]][] = [
-    ['', [['/people/connections', 'Family and connections'], ['/groups', 'Groups'], ['/mentors/requests', `Mentorship requests${pendingMentees ? ` (${pendingMentees})` : ''}`], ['/fundraisers', 'Local projects'], ['/giving', 'My donations']]],
-    ['Settings', [['/settings/profile', 'Edit profile'], ['/settings/privacy', 'Privacy and data use'], ...(mailOn() ? [['/settings/email', 'Email'] as [string, string]] : []), ['/settings/security', 'Password and devices'], ['/settings/data', 'Download or delete my data']]],
+    ['', [['/invite', 'Invite family and friends'], ['/people/connections', 'Family and connections'], ['/groups', 'Groups'], ['/mentors/requests', `Mentorship requests${pendingMentees ? ` (${pendingMentees})` : ''}`], ['/fundraisers', 'Local projects'], ['/giving', 'My donations']]],
+    ['Settings', [['/settings/profile', 'Edit profile'], ['/settings/alerts', 'Phone alerts'], ['/settings/privacy', 'Privacy and data use'], ...(mailOn() ? [['/settings/email', 'Email'] as [string, string]] : []), ['/settings/security', 'Password and devices'], ['/settings/data', 'Download or delete my data']]],
     ['Help', [['/rules', 'Community rules'], ['/privacy', 'Privacy notice'], ...(isMod(u) ? [['/mod', 'Moderation'] as [string, string]] : [])]],
   ]
   return page(c, { title: 'Menu' }, html`<h1 class="vh">Menu</h1><a class="row-main me" href="/people/${u.id}">${avatar(u as any)}<span><b>${u.name}</b><span class="meta">View my profile</span></span></a>
@@ -383,7 +387,7 @@ accountRoutes.get('/settings/data', (c) => dataPage(c, new Form()))
 accountRoutes.get('/settings/data/export', (c) => {
   const u = me(c)
   limit(`export:${u.id}`, 5, DAY)
-  const { password_hash: _p, recovery_hash: _r, ...profile } = u
+  const { password_hash: _p, recovery_hash: _r, invite_code: _i, ...profile } = u
   const mine = (table: string, col: string) => all(`SELECT * FROM ${table} WHERE ${col}=?`, u.id)
   const data = {
     exported_at: new Date().toISOString(), profile,
@@ -417,7 +421,7 @@ export function deleteUser(u: User) {
         run("UPDATE group_members SET role='admin' WHERE group_id=? AND user_id=(SELECT user_id FROM group_members WHERE group_id=? AND user_id<>? AND status='active' ORDER BY created_at LIMIT 1)", g.group_id, g.group_id, u.id)
     }
     unindex('person', u.id)
-    run("DELETE FROM reports WHERE kind='user' AND ref=?", u.id)
+    run("DELETE FROM reports WHERE (kind='user' AND ref=?) OR by_id=?", u.id, u.id)
     run('DELETE FROM users WHERE id=?', u.id)
   })
   // Deleting the account left its photos without an owner. Remove the files, except those on kept projects.

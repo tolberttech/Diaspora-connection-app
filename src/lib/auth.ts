@@ -6,7 +6,7 @@ import { cookieOptions, getCookie, setCookie, type C, type Form, type User } fro
 
 export const SESSION_COOKIE = isHttps ? '__Host-sid' : 'sid'
 const GUEST_COOKIE = 'guest'
-const SESSION_LIFE = 60 * DAY
+export const SESSION_LIFE = 60 * DAY
 
 export const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 export const randomId = (bytes = 16) => randomBytes(bytes).toString('base64url')
