@@ -1,7 +1,8 @@
 import { Hono } from 'hono'
 import { all, count, insert, one, run, type Row } from '../db.ts'
-import { inMyFeed, isGroupMember, membership, notBlocked, postVisible, eventVisible, fundraiserVisible, activeUser } from '../lib/access.ts'
-import { ago, dateTime, excerpt, HOUR, money, now, plural } from '../lib/format.ts'
+import { inMyFeed, isGroupMember, membership, notBlocked, postVisible, eventVisible, fundraiserVisible, memorialVisible, activeUser } from '../lib/access.ts'
+import { birthdayText, upcomingBirthdays } from '../lib/birthdays.ts'
+import { ago, DAY, dateTime, excerpt, HOUR, money, now, plural } from '../lib/format.ts'
 import { back, go, idParam, isMod, limit, me, notFound, Oops, query, type C, type Env, Form } from '../lib/http.ts'
 import { dropPhoto, savePhoto } from '../lib/media.ts'
 import { mailOn } from '../lib/mail.ts'
@@ -67,6 +68,8 @@ feedRoutes.get('/', (c) => {
   const event = first && one(`SELECT e.* FROM events e WHERE ${eventVisible} AND e.cancelled=0 AND e.ends_at>@now ORDER BY e.starts_at LIMIT 1`, { me: u.id, now: now() })
   const project = first && one(`SELECT f.*, (SELECT coalesce(sum(amount_cents),0) FROM donations d WHERE d.fundraiser_id=f.id AND d.status='received') AS raised
     FROM fundraisers f WHERE ${fundraiserVisible} AND f.status='active' ORDER BY f.id DESC LIMIT 1`, { me: u.id })
+  const memorial = first && one(`SELECT m.* FROM memorials m WHERE ${memorialVisible} AND m.created_at>@since ORDER BY m.id DESC LIMIT 1`, { me: u.id, since: now() - 7 * DAY })
+  const birthdays = first ? upcomingBirthdays(u.id, u.timezone).slice(0, 3) : []
   const unproved = first && mailOn() && u.email && !u.email_verified
   const setup = first && !unproved && (!u.city || !u.skills || !u.ties)
   return page(c, { title: 'Home', section: 'home', at: '/' }, html`<h1 class="vh">Home</h1>
@@ -74,7 +77,9 @@ ${tabs([['/', 'Everything', !view], ['/?show=family', 'Family', view === 'family
 ${before ? '' : html`<details class="compose-wrap"><summary>${avatar(u as any)}<span>Share an update, ${u.name.split(' ')[0]}</span></summary>${composer(c, new Form(view === 'family' ? { audience: 'family' } : {}))}</details>`}
 ${unproved ? html`<aside class="panel"><p><b>Confirm your email.</b> You’ll need it to reset your password if you forget it.</p>${linkBtn('/settings/email', 'Confirm email', 'quiet')}</aside>` : ''}
 ${setup ? html`<aside class="panel"><p><b>Help people find you.</b> Add your town, skills, schools and community ties.</p>${linkBtn('/settings/profile', 'Finish your profile', 'quiet')}</aside>` : ''}
-${event || project ? html`<aside class="panel upcoming" aria-label="Coming up">
+${event || project || memorial || birthdays.length ? html`<aside class="panel upcoming" aria-label="Coming up">
+${birthdays.map((b) => html`<a href="/people/${b.id}">${icon('cake')}<span><b>${b.inDays ? `${b.name}’s birthday` : `It’s ${b.name}’s birthday today`}</b><span class="meta">${b.inDays === 0 ? 'Send them a message' : b.inDays === 1 ? 'Tomorrow' : birthdayText(b.birthday)}</span></span></a>`)}
+${memorial ? html`<a href="/memorials/${memorial.id}">${icon('candle')}<span><b>In memory of ${memorial.name}</b><span class="meta">${memorial.service_at && memorial.service_at > now() ? `Service ${dateTime(memorial.service_at, u.timezone)} your time` : 'Send condolences to the family'}</span></span></a>` : ''}
 ${event ? html`<a href="/events/${event.id}">${icon('calendar')}<span><b>${event.title}</b><span class="meta">${dateTime(event.starts_at, u.timezone)} your time</span></span></a>` : ''}
 ${project ? html`<a href="/fundraisers/${project.id}">${icon('give')}<span><b>${project.title}</b><span class="meta">${money(project.raised, project.currency)} of ${money(project.goal_cents, project.currency)} received</span></span></a>` : ''}</aside>` : ''}
 ${rows.length ? rows.map((p) => postCard(c, p)) : before ? empty('That’s everything.') : view === 'family'

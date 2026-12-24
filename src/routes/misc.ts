@@ -1,8 +1,9 @@
 import { Hono } from 'hono'
+import { lifespan } from './memorials.ts'
 import { readVoice, voiceInfo } from '../lib/voice.ts'
 import { config } from '../config.ts'
 import { all, one, run, type Row } from '../db.ts'
-import { eventVisible, fundraiserVisible, listingVisible, locationFor, notBlocked, personListed, postVisible } from '../lib/access.ts'
+import { eventVisible, fundraiserVisible, listingVisible, memorialVisible, locationFor, notBlocked, personListed, postVisible } from '../lib/access.ts'
 import { ago, dateTime, dayLabel, excerpt, isoDay, now, slug } from '../lib/format.ts'
 import { go, me, notFound, query, type Env, type User } from '../lib/http.ts'
 import { photoInfo, readPhoto } from '../lib/media.ts'
@@ -41,7 +42,7 @@ publicRoutes.get('/rules', (c) => page(c, { title: 'Community rules', cls: 'narr
 <ol><li><b>Be who you are.</b> Use your real name. Don't pretend to be someone else or invent an organisation.</li>
 <li><b>Respect every tribe, faith and party.</b> No threats, bullying, or hate against anyone for their ethnicity, religion, gender, politics or where they live.</li>
 <li><b>Be honest about money.</b> Never ask someone to pay to get a job, visa or scholarship. If you raise money, show what you did with it.</li>
-<li><b>Share what is true.</b> Check news before you post it. Correct it if you got it wrong.</li>
+<li><b>Share what is true.</b> Check news before you post it. Correct it if you got it wrong. Never announce a death unless you're sure and the family agrees.</li>
 <li><b>Protect privacy.</b> Don't post other people's numbers, addresses, documents or photos without asking.</li>
 <li><b>Keep children safe.</b> Anything that harms or sexualises a child is removed at once and reported to the authorities.</li></ol>
 <h2>What happens when someone breaks a rule</h2><p>Anyone can report a post, message, listing or person. Moderators can hide content and suspend accounts. Every action they take is logged.</p>
@@ -49,7 +50,7 @@ publicRoutes.get('/rules', (c) => page(c, { title: 'Community rules', cls: 'narr
 
 publicRoutes.get('/privacy', (c) => page(c, { title: 'Privacy', cls: 'narrow' }, html`<article class="detail text">${head('Privacy notice')}
 <h2>What we keep</h2><p>Your name, phone number or email, what you add to your profile, what you post and send, the browser you log in from, and records of donations you pledge.</p>
-<h2>Who sees it</h2><ul><li>Posts go only to the audience you pick.</li><li>Your phone number or email is shown to family only, unless you change it. Your home town and county are shown to members.</li><li>Jobs, businesses, events and approved projects can be seen by anyone with the link, including your name.</li><li>Moderators can read posts and messages that someone reports. They have no screen for reading other private messages.</li></ul>
+<h2>Who sees it</h2><ul><li>Posts go only to the audience you pick.</li><li>Your phone number or email is shown to family only, unless you change it. Your home town and county are shown to members.</li><li>Jobs, businesses, events and approved projects can be seen by anyone with the link, including your name.</li><li>Moderators can read posts and messages that someone reports. They have no screen for reading other private messages. A reported item is kept for them until they've reviewed it, even if it or the account behind it is deleted, and is then erased.</li><li>Your birthday is optional, never includes the year, and is shown to family unless you choose all your connections.</li><li>A memorial is for members only unless the person who adds it chooses “Anyone”.</li></ul>
 <h2>What we don't do</h2><p>There are no ads and no trackers, and we don't sell data. If you turn on phone alerts, they travel through your browser's alert service (Google, Mozilla, Microsoft or Apple), encrypted, and never include what a message says. If you give an email address, our email provider handles it to deliver codes and security notices. Messages are not end-to-end encrypted: whoever runs this server could technically read them.</p>
 <h2>On your phone</h2><p>Pages you visit are saved on your phone so they open without internet. Logging out clears them. Always log out on a shared phone.</p>
 <h2>Your choices</h2><p>You can change who sees your details, download your data, or delete your account at any time from the menu.</p></article>`))
@@ -59,6 +60,7 @@ publicRoutes.get('/privacy', (c) => page(c, { title: 'Privacy', cls: 'narrow' },
 const heardIn = (col: 'photo_id' | 'voice_id', id: string, u: User) =>
   one(`SELECT 1 FROM messages x JOIN conversation_members q ON q.conversation_id=x.conversation_id AND q.user_id=@me WHERE x.${col}=@id AND x.hidden=0 AND x.id>q.joined_after AND ${notBlocked('x.sender_id')}`, { id, me: u.id })
   || (u.role !== 'member' && one(`SELECT 1 FROM messages x JOIN reports r ON r.kind='message' AND r.ref=x.id WHERE x.${col}=?`, id))
+  || (u.role !== 'member' && one(`SELECT 1 FROM reports WHERE status='open' AND ${col}=?`, id))
 
 mediaRoutes.get('/voice/:id', async (c) => {
   const id = c.req.param('id'), v = voiceInfo(id), u = c.get('user')
@@ -102,6 +104,7 @@ searchRoutes.get('/search', (c) => {
     ['Groups', '/groups', find('group', 'groups', 'g', 'g.hidden=0'), (r) => [`/groups/${r.id}`, icon('group', 'lead'), r.name, excerpt(r.about, 80)]],
     ['Events', '', find('event', 'events', 'e', eventVisible), (r) => [`/events/${r.id}`, icon('calendar', 'lead'), r.title, dateTime(r.starts_at, u.timezone)]],
     ['Local projects', '/fundraisers', find('fundraiser', 'fundraisers', 'f', fundraiserVisible), (r) => [`/fundraisers/${r.id}`, icon('give', 'lead'), r.title, `${r.place}, ${r.county}`]],
+    ['Memorials', '', find('memorial', 'memorials', 'm', memorialVisible), (r) => [`/memorials/${r.id}`, icon('candle', 'lead'), r.name, [lifespan(r), r.county].filter(Boolean).join(' · ')]],
     ['Posts', '', find('post', 'posts', 'p', postVisible), (r) => [`/posts/${r.id}`, icon('comment', 'lead'), excerpt(r.body, 70), ago(r.created_at)]],
   ] : []
   const hits = sections.filter((s) => s[2].length)

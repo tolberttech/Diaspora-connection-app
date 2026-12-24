@@ -14,12 +14,12 @@ import { action, area, avatar, button, empty, extLink, form, head, html, input, 
 export const eventPublic = new Hono<Env>()
 export const eventRoutes = new Hono<Env>()
 
-export const communityTabs = (at: 'events' | 'funds' | 'groups') => tabs([['/events', 'Events', at === 'events'], ['/fundraisers', 'Local projects', at === 'funds'], ['/groups', 'Groups', at === 'groups']])
+export const communityTabs = (at: 'events' | 'funds' | 'groups' | 'memorials') => tabs([['/events', 'Events', at === 'events'], ['/fundraisers', 'Projects', at === 'funds'], ['/groups', 'Groups', at === 'groups'], ['/memorials', 'Memorials', at === 'memorials']])
 const HOME = 'Africa/Monrovia'
 const zoneOf = (c: C) => c.get('user')?.timezone ?? HOME
 
 /** Start time for this viewer, plus Liberia time when that's different. */
-function when(ms: number, tz: string) {
+export function when(ms: number, tz: string) {
   const here = dateTime(ms, tz)
   return clock(ms, HOME) === clock(ms, tz) ? html`${here}` : html`${here} your time <span class="meta">(${isoDay(ms, HOME) === isoDay(ms, tz) ? clock(ms, HOME) : dateTime(ms, HOME)} in Liberia)</span>`
 }

@@ -1,8 +1,10 @@
 import { Hono } from 'hono'
 import { all, count, insert, one, run, tx, update, type Row } from '../db.ts'
-import { eventVisible, fundraiserVisible, listingVisible, postVisible } from '../lib/access.ts'
+import { eventVisible, fundraiserVisible, listingVisible, memorialVisible, notBlocked, postVisible } from '../lib/access.ts'
 import { ago, DAY, excerpt, money, now, plural, shortDate } from '../lib/format.ts'
 import { Form, go, idParam, limit, me, notFound, Oops, query, type C, type Env, type User } from '../lib/http.ts'
+import { dropPhoto } from '../lib/media.ts'
+import { dropVoice } from '../lib/voice.ts'
 import { notifyMany } from '../lib/notify.ts'
 import { matchQuery, searchJoin } from '../lib/search.ts'
 import { page } from '../views/layout.ts'
@@ -24,6 +26,8 @@ const TARGETS: Record<string, Target> = {
   business: { label: 'business', table: 'businesses', owner: 'owner_id', text: "t.name || '. ' || t.body", url: (r) => `/businesses/${r.id}`, visible: `SELECT 1 FROM businesses b WHERE b.id=@id AND ${listingVisible('b')}` },
   event: { label: 'event', table: 'events', owner: 'owner_id', text: "t.title || '. ' || t.body", url: (r) => `/events/${r.id}`, visible: `SELECT 1 FROM events e WHERE e.id=@id AND ${eventVisible}` },
   fundraiser: { label: 'project', table: 'fundraisers', owner: 'owner_id', text: "t.title || '. ' || t.body", url: (r) => `/fundraisers/${r.id}`, visible: `SELECT 1 FROM fundraisers f WHERE f.id=@id AND ${fundraiserVisible}` },
+  memorial: { label: 'memorial', table: 'memorials', owner: 'owner_id', text: "t.name || '. ' || t.body || ' ' || t.arrangements", url: (r) => `/memorials/${r.id}`, visible: `SELECT 1 FROM memorials m WHERE m.id=@id AND ${memorialVisible}` },
+  condolence: { label: 'condolence', table: 'condolences', owner: 'author_id', text: 't.body', url: (r) => `/memorials/${r.memorial_id}`, visible: `SELECT 1 FROM condolences k JOIN memorials m ON m.id=k.memorial_id WHERE k.id=@id AND k.hidden=0 AND ${notBlocked('k.author_id')} AND ${memorialVisible}` },
 }
 const load = (kind: string, id: number) => {
   const t = Object.hasOwn(TARGETS, kind) ? TARGETS[kind]! : undefined
@@ -51,7 +55,7 @@ safetyRoutes.post('/report', (c) => {
   if (!target || !one(target.t.visible, { me: u.id, id })) throw notFound('item')
   if (!f.ok) return reportPage(c, f)
   limit(`report:${u.id}`, 20, DAY)
-  run("INSERT INTO reports (reporter_id, kind, ref, reason, note, created_at, snapshot, by_id) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (reporter_id, kind, ref) DO UPDATE SET reason=excluded.reason, note=excluded.note, status='open', created_at=excluded.created_at, snapshot=excluded.snapshot", u.id, kind, id, reason, note, now(), words(target.row), target.row.by_id)
+  run("INSERT INTO reports (reporter_id, kind, ref, reason, note, created_at, snapshot, by_id, photo_id, voice_id) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT (reporter_id, kind, ref) DO UPDATE SET reason=excluded.reason, note=excluded.note, status='open', created_at=excluded.created_at, snapshot=iif(reports.status='open', reports.snapshot, excluded.snapshot), photo_id=iif(reports.status='open', reports.photo_id, excluded.photo_id), voice_id=iif(reports.status='open', reports.voice_id, excluded.voice_id)", u.id, kind, id, reason, note, now(), words(target.row), target.row.by_id, target.row.photo_id ?? null, target.row.voice_id ?? null)
   notifyMany("SELECT id FROM users WHERE role<>'member' AND status='active'", [], { icon: 'flag', text: `New report about a ${target.t.label}`, url: '/mod', actor: null })
   return go(c, '/', 'Report sent. A moderator will look at it. Thank you for keeping people safe.')
 })
@@ -63,20 +67,22 @@ const modTabs = (at: string) => {
   return tabs([['/mod', `Reports${reports ? ` (${reports})` : ''}`, at === 'reports'], ['/mod/projects', `Projects${projects ? ` (${projects})` : ''}`, at === 'projects'], ['/mod/members', 'Members', at === 'members'], ['/mod/log', 'Log', at === 'log']])
 }
 
+const reasons = (g: Row) => g.reasons.split(',').map((r: string) => html`<span class="tag red">${REASONS.find((k) => k[0] === r)?.[1] ?? r}</span> `)
 modRoutes.get('/mod', (c) => {
   const groups = all(`SELECT kind, ref, count(*) AS n, group_concat(DISTINCT reason) AS reasons, max(created_at) AS latest FROM reports WHERE status='open' GROUP BY kind, ref ORDER BY max(reason='child') DESC, n DESC, latest DESC LIMIT 100`)
   return page(c, { title: 'Moderation', at: '/mod' }, html`${modTabs('reports')}${head('Reports')}${groups.length ? html`<ul class="cards">${groups.map((g) => {
     const x = load(g.kind, g.ref), by = x?.row.by_id ? one('SELECT * FROM users WHERE id=?', x.row.by_id) : undefined
     const notes = all("SELECT note FROM reports WHERE kind=? AND ref=? AND status='open' AND note<>''", g.kind, g.ref)
     const act = (a: string, label: string, cls = 'quiet', confirm = '') => action(c, '/mod/act', label, cls, { kind: g.kind, id: String(g.ref), act: a }, confirm)
-    const first = one("SELECT snapshot, by_id FROM reports WHERE kind=? AND ref=? AND status='open' ORDER BY id LIMIT 1", g.kind, g.ref)!
+    const first = one("SELECT snapshot, by_id, photo_id, voice_id FROM reports WHERE kind=? AND ref=? AND status='open' ORDER BY id LIMIT 1", g.kind, g.ref)!
     if (!x) {
       const author = first.by_id ? one('SELECT * FROM users WHERE id=?', first.by_id) : undefined
-      return html`<li class="card"><p><b>Deleted by its author after it was reported.</b> It said:</p><blockquote>${first.snapshot || 'Photo'}</blockquote>${author ? html`<p>By <a href="/mod/members?q=${encodeURIComponent(author.name)}">${author.name}</a></p>` : ''}${act('dismiss', 'Clear')}</li>`
+      return html`<li class="card"><p><b>Deleted by its author after it was reported.</b> It’s kept here until you decide, then erased.</p><p>${reasons(g)}</p><blockquote>${first.snapshot || 'Photo'}</blockquote>${photo(c, first.photo_id, 'Reported photo')}${voice(first.voice_id)}${notes.map((n) => html`<p class="meta">Reporter: “${n.note}”</p>`)}${author ? html`<p>By <a href="/mod/members?q=${encodeURIComponent(author.name)}">${author.name}</a>${author.status === 'suspended' ? ' (suspended)' : ''}</p>` : html`<p class="meta">They have deleted their account.</p>`}
+<div class="btns">${author && author.role === 'member' && author.status === 'active' ? act('suspend', 'Suspend them and erase it', 'danger', `Suspend ${author.name}? They’ll be logged out and everything they posted will be hidden.`) : ''}${act('dismiss', 'Erase it')}</div></li>`
     }
     const changed = first.snapshot && first.snapshot !== words(x.row)
-    return html`<li class="card"><p><b>${plural(g.n, 'report')} about a ${x.t.label}</b> <span class="meta">${ago(g.latest)}</span></p><p>${g.reasons.split(',').map((r: string) => html`<span class="tag red">${REASONS.find((k) => k[0] === r)?.[1] ?? r}</span> `)}</p>
-<blockquote>${words(x.row)}</blockquote>${changed ? html`<p class="meta"><b>Edited since the report.</b> It first said:</p><blockquote>${first.snapshot}</blockquote>` : ''}${x.row.photo_id && g.kind !== 'user' ? photo(c, x.row.photo_id, 'Reported photo') : ''}${voice(x.row.voice_id)}${notes.map((n) => html`<p class="meta">Reporter: “${n.note}”</p>`)}${by ? html`<p>By <a href="/mod/members?q=${encodeURIComponent(by.name)}">${by.name}</a>${by.status === 'suspended' ? ' (suspended)' : ''}</p>` : ''}
+    return html`<li class="card"><p><b>${plural(g.n, 'report')} about a ${x.t.label}</b> <span class="meta">${ago(g.latest)}</span></p><p>${reasons(g)}</p>
+<blockquote>${words(x.row)}</blockquote>${changed ? html`<p class="meta"><b>Edited since the report.</b> It first said:</p><blockquote>${first.snapshot}</blockquote>` : ''}${x.row.photo_id && g.kind !== 'user' ? photo(c, x.row.photo_id, 'Reported photo') : ''}${voice(x.row.voice_id)}${first.photo_id && first.photo_id !== x.row.photo_id ? html`<p class="meta"><b>The photo was changed or removed.</b> It was:</p>${photo(c, first.photo_id, 'Reported photo')}` : ''}${notes.map((n) => html`<p class="meta">Reporter: “${n.note}”</p>`)}${by ? html`<p>By <a href="/mod/members?q=${encodeURIComponent(by.name)}">${by.name}</a>${by.status === 'suspended' ? ' (suspended)' : ''}</p>` : ''}
 <div class="btns">${g.kind === 'user' ? '' : act('hide', 'Hide it', '')}${by && by.role === 'member' && by.status === 'active' ? act('suspend', g.kind === 'user' ? 'Suspend' : 'Hide it and suspend them', 'danger', `Suspend ${by.name}? They’ll be logged out and everything they posted will be hidden.`) : ''}${act('dismiss', 'Nothing wrong')}</div></li>`
   })}</ul>` : empty('No open reports.')}`)
 })
@@ -92,10 +98,12 @@ function suspend(actor: User, target: Row | undefined) {
 modRoutes.post('/mod/act', (c) => {
   const u = me(c), f = c.get('form'), kind = f.raw('kind'), id = Number(f.raw('id')), act = f.pick('act', ['hide', 'suspend', 'dismiss'], 'an action')
   if (!act) throw new Oops(400, f.errors.act!)
-  const x = load(kind, id)
+  const x = load(kind, id), open = all("SELECT * FROM reports WHERE kind=? AND ref=? AND status='open'", kind, id)
   tx(() => {
-    if (act !== 'dismiss') {
-      if (!x) throw notFound('item')
+    if (!x && act !== 'dismiss') {
+      if (act !== 'suspend' || !open[0]?.by_id) throw notFound('item')
+      suspend(u, one('SELECT * FROM users WHERE id=?', open[0].by_id))
+    } else if (x && act !== 'dismiss') {
       if (act === 'suspend') suspend(u, one('SELECT * FROM users WHERE id=?', x.row.by_id))
       if (kind !== 'user') {
         run(`UPDATE ${x.t.table} SET hidden=1 WHERE id=?`, id)
@@ -103,8 +111,14 @@ modRoutes.post('/mod/act', (c) => {
       }
     } else log(u, 'Dismissed reports', `${kind} ${id}`)
     run("UPDATE reports SET status=? WHERE kind=? AND ref=? AND status='open'", act === 'dismiss' ? 'dismissed' : 'actioned', kind, id)
+    // The original is gone, so nothing about it is kept after the decision.
+    if (!x) run('DELETE FROM reports WHERE kind=? AND ref=?', kind, id)
   })
-  return go(c, '/mod', act === 'dismiss' ? 'Reports cleared.' : 'Done. It’s hidden from everyone.')
+  for (const r of open) {
+    if (r.photo_id && r.photo_id !== x?.row.photo_id) dropPhoto(r.photo_id)
+    if (r.voice_id && r.voice_id !== x?.row.voice_id) dropVoice(r.voice_id)
+  }
+  return go(c, '/mod', !x ? 'Done. What was kept is erased.' : act === 'dismiss' ? 'Reports cleared.' : 'Done. It’s hidden from everyone.')
 })
 modRoutes.post('/mod/restore/:id', (c) => {
   const u = me(c), entry = one("SELECT * FROM audit_log WHERE id=? AND action LIKE 'Hid a %'", idParam(c))

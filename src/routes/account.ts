@@ -5,9 +5,10 @@ import { all, count, insert, one, run, tx, update } from '../db.ts'
 import { checkNewPassword, currentSession, findByContact, hashPassword, hashRecovery, newRecoveryCode, parseContact, SESSION_COOKIE, startSession, verifyPassword } from '../lib/auth.ts'
 import { issueCode, limitCodes, pendingCode, redeemCode } from '../lib/codes.ts'
 import { mail, mailOn } from '../lib/mail.ts'
-import { ago, HOUR, MIN, now, DAY } from '../lib/format.ts'
+import { ago, HOUR, MIN, now, DAY, isDate } from '../lib/format.ts'
 import { clearLimit, clientIp, cookieOptions, Form, go, isMod, limit, me, Oops, query, safePath, type C, type Env, type User } from '../lib/http.ts'
 import { dropPhoto, savePhoto } from '../lib/media.ts'
+import { MONTHS } from '../lib/birthdays.ts'
 import { dropVoice } from '../lib/voice.ts'
 import { COUNTIES, COUNTRIES, TIMEZONES, zoneFor } from '../lib/places.ts'
 import { indexPerson, unindex, type SearchKind } from '../lib/search.ts'
@@ -233,16 +234,26 @@ ${input(f, 'interests', 'Interests', { optional: true, max: 300, hint: 'Separate
 ${input(f, 'ties', 'Community ties', { optional: true, max: 400, hint: 'Schools, churches, mosques, associations and teams, separated with commas.' })}
 ${area(f, 'bio', 'About you', { optional: true, max: 1000, rows: 4 })}
 ${select(f, 'timezone', 'Your time zone', TIMEZONES)}
+<fieldset class="field"><legend>Birthday <span class="meta">optional</span></legend><p class="hint">We never ask for the year. Your family gets a reminder on the day.</p>
+<div class="pair">${select(f, 'birth_day', 'Day', Array.from({ length: 31 }, (_, i) => String(i + 1)), { optional: true, empty: 'Not shared' })}${select(f, 'birth_month', 'Month', MONTHS, { optional: true, empty: 'Not shared' })}</div>
+${select(f, 'birthday_vis', 'Who can see it', [['family', 'Family only'], ['connections', 'All my connections']])}</fieldset>
 <fieldset class="field"><legend>Mentoring</legend>${tick(f, 'is_mentor', 'I can mentor others', 'You appear in the mentor list. You accept or decline each request.')}
 ${input(f, 'mentor_topics', 'What you can help with', { optional: true, max: 200, placeholder: 'Nursing school, starting a farm business…' })}
 ${input(f, 'mentor_note', 'How you like to mentor', { optional: true, max: 200, placeholder: 'One call a month, WhatsApp voice notes…' })}</fieldset>
 ${button('Save profile', 'wide')}`, { upload: true })}`)
 }
-accountRoutes.get('/settings/profile', (c) => profilePage(c, new Form(me(c)), !!query(c, 'new')))
+accountRoutes.get('/settings/profile', (c) => {
+  const u = me(c)
+  return profilePage(c, new Form({ ...u, birth_day: String(Number(u.birthday.slice(3)) || ''), birth_month: u.birthday.slice(0, 2) }), !!query(c, 'new'))
+})
 accountRoutes.post('/settings/profile', async (c) => {
   const u = me(c), f = c.get('form')
   const opt = (name: string, label: string, max: number) => f.text(name, { label, max, optional: true })
+  const day = f.raw('birth_day'), month = f.raw('birth_month'), birthday = day || month ? `${month}-${day.padStart(2, '0')}` : ''
+  // 2024 was a leap year, so 29 February is allowed.
+  if (birthday && !isDate('2024-' + birthday)) f.fail('birth_day', 'Choose a day and a month that go together, or leave both as “Not shared”.')
   const row = {
+    birthday, birthday_vis: f.pick('birthday_vis', ['family', 'connections'], 'who can see your birthday', true) || u.birthday_vis,
     name: f.text('name', { label: 'your name', max: 80, min: 2 }).replace(/\s+/g, ' '),
     city: opt('city', 'your town', 80), country: f.pick('country', COUNTRIES, 'a country'),
     county: f.pick('county', COUNTIES, 'a county', true), hometown: opt('hometown', 'your home town', 80),
@@ -381,7 +392,7 @@ accountRoutes.post('/settings/email/confirm', (c) => {
 function dataPage(c: C, f: Form) {
   return page(c, { title: 'Download or delete my data', cls: 'narrow', status: f.ok ? 200 : 400 }, html`${settingsNav}${head('Download or delete my data')}
 <h2>Download</h2><p>Get a file with your profile, posts, comments, messages you sent, listings and donations.</p>${linkBtn('/settings/data/export', 'Download my data', 'quiet')}
-<h2>Delete my account</h2><p>This removes your profile, posts, comments, messages, listings and photos right away. It can't be undone. If you ran a local project that received donations, its record stays, without your name, so donors keep their history.</p>
+<h2>Delete my account</h2><p>This removes your profile, posts, comments, messages, listings and photos right away. It can't be undone. If you ran a local project that received donations, its record stays, without your name, so donors keep their history. Anything that was reported is kept for moderators only until they've reviewed it, then erased.</p>
 ${problems(f)}${form(c, '/settings/data/delete', html`${input(f, 'pass', 'Current password', { type: 'password', auto: 'current-password' })}${button('Delete my account', 'danger')}`, { attrs: html`data-confirm="Delete your account for good?"` })}`)
 }
 accountRoutes.get('/settings/data', (c) => dataPage(c, new Form()))
@@ -395,7 +406,7 @@ accountRoutes.get('/settings/data/export', (c) => {
     connections: all('SELECT u.name, l.kind FROM links l JOIN users u ON u.id=l.other WHERE l.me=?', u.id),
     posts: mine('posts', 'author_id'), comments: mine('comments', 'author_id'), messages_sent: mine('messages', 'sender_id'),
     opportunities: mine('opportunities', 'owner_id'), businesses: mine('businesses', 'owner_id'), events: mine('events', 'owner_id'),
-    fundraisers: mine('fundraisers', 'owner_id'), donations: mine('donations', 'donor_id'), mentorships: all('SELECT * FROM mentorships WHERE mentor_id=? OR mentee_id=?', u.id, u.id),
+    fundraisers: mine('fundraisers', 'owner_id'), memorials: mine('memorials', 'owner_id'), condolences: mine('condolences', 'author_id'), donations: mine('donations', 'donor_id'), mentorships: all('SELECT * FROM mentorships WHERE mentor_id=? OR mentee_id=?', u.id, u.id),
   }
   return c.body(JSON.stringify(data, null, 2), 200, { 'Content-Type': 'application/json', 'Content-Disposition': 'attachment; filename="my-data.json"', 'Cache-Control': 'no-store' })
 })
@@ -413,7 +424,7 @@ export function deleteUser(u: User) {
     // Projects that took money keep their record; everything else goes.
     const paid = all("SELECT id FROM fundraisers f WHERE owner_id=? AND EXISTS (SELECT 1 FROM donations d WHERE d.fundraiser_id=f.id AND d.status IN ('sent','received'))", u.id)
     for (const p of paid) run("UPDATE fundraisers SET owner_id=NULL, status='closed', orange='', mtn='', bank='', pay_url='', account_name='' WHERE id=?", p.id)
-    const owned: [SearchKind, string, string][] = [['post', 'posts', 'author_id'], ['opportunity', 'opportunities', 'owner_id'], ['business', 'businesses', 'owner_id'], ['event', 'events', 'owner_id'], ['fundraiser', 'fundraisers', 'owner_id']]
+    const owned: [SearchKind, string, string][] = [['post', 'posts', 'author_id'], ['opportunity', 'opportunities', 'owner_id'], ['business', 'businesses', 'owner_id'], ['event', 'events', 'owner_id'], ['fundraiser', 'fundraisers', 'owner_id'], ['memorial', 'memorials', 'owner_id']]
     for (const [kind, table, col] of owned) for (const r of all(`SELECT id FROM ${table} WHERE ${col}=?`, u.id)) unindex(kind, r.id)
     run('DELETE FROM fundraisers WHERE owner_id=?', u.id)
     // A group shouldn't be left with no one running it.
@@ -422,7 +433,8 @@ export function deleteUser(u: User) {
         run("UPDATE group_members SET role='admin' WHERE group_id=? AND user_id=(SELECT user_id FROM group_members WHERE group_id=? AND user_id<>? AND status='active' ORDER BY created_at LIMIT 1)", g.group_id, g.group_id, u.id)
     }
     unindex('person', u.id)
-    run("DELETE FROM reports WHERE (kind='user' AND ref=?) OR by_id=?", u.id, u.id)
+    // Open reports stay until a moderator decides, or leaving would be a way to hide abuse. Then they're erased too.
+    run("DELETE FROM reports WHERE ((kind='user' AND ref=?) OR by_id=?) AND status<>'open'", u.id, u.id)
     run('DELETE FROM users WHERE id=?', u.id)
   })
   // Deleting the account left its photos without an owner. Remove the files, except those on kept projects.

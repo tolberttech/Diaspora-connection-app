@@ -24,7 +24,7 @@ const SIDE: [string, [string, string][]][] = [
   ['', [['/', 'Home'], ['/messages', 'Messages'], ['/notifications', 'Notifications']]],
   ['People', [['/people', 'Find people'], ['/people/connections', 'Family & connections'], ['/mentors', 'Mentors']]],
   ['Work', [['/opportunities', 'Jobs & scholarships'], ['/businesses', 'Businesses']]],
-  ['Community', [['/events', 'Events'], ['/fundraisers', 'Local projects'], ['/groups', 'Groups']]],
+  ['Community', [['/events', 'Events'], ['/fundraisers', 'Local projects'], ['/groups', 'Groups'], ['/memorials', 'Memorials']]],
 ]
 
 export function page(c: C, p: Page, body: any) {

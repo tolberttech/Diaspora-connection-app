@@ -97,6 +97,8 @@ Run one copy of the app per database. Rate limits are kept in memory, and SQLite
 
 - Passwords are hashed with scrypt. Sessions are random tokens, stored only as hashes.
 - Every form carries a signed token, and requests from other sites are refused. A strict content security policy blocks injected scripts.
+- Reported photos and voice notes are kept for moderators until reviewed, even if the sender deletes them or their account. Then they are erased.
+- Birthdays are day and month only, optional, and shown to family unless the member widens it.
 - Uploaded photos are re-encoded, which removes GPS data. Photos follow the privacy of their post. Voice notes can only be heard by people in that chat, and by moderators if reported.
 - Logging out clears the pages saved on that phone and stops its alerts. Alerts never include the words of a message.
 - Members can report, block and vouch for people. Moderators can hide content and suspend accounts, and each action is logged.

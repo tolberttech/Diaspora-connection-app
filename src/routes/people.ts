@@ -3,6 +3,7 @@ import { all, count, insert, one, run, tx, type Row } from '../db.ts'
 import { allows, blockedEitherWay, linkBetween, locationFor, messageBarrier, notBlocked, personListed } from '../lib/access.ts'
 import { DAY, list, now, plural, shortDate } from '../lib/format.ts'
 import { go, idParam, limit, me, notFound, Oops, query, type C, type Env, Form } from '../lib/http.ts'
+import { birthdayText } from '../lib/birthdays.ts'
 import { notify } from '../lib/notify.ts'
 import { COUNTIES, COUNTRIES } from '../lib/places.ts'
 import { matchQuery, searchJoin } from '../lib/search.ts'
@@ -84,6 +85,7 @@ ${messageBarrier(u, p) ? '' : linkBtn(`/people/${p.id}/message`, 'Message', link
 ${p.bio ? prose(p.bio) : ''}
 <dl>${line('From', [p.hometown, p.county && `${p.county} County`].filter(Boolean).join(', '))}${chips('Skills', p.skills)}${chips('Interests', p.interests)}${chips('Community ties', p.ties)}
 ${contact ? line(p.phone ? 'Phone' : 'Email', html`<a href="${p.phone ? 'tel:' + p.phone : 'mailto:' + p.email}">${p.phone ?? p.email}</a>`) : ''}
+${p.birthday && allows(p.birthday_vis, link, self) ? line('Birthday', birthdayText(p.birthday)) : ''}
 ${line('Member since', shortDate(p.created_at))}
 ${line('Trust', html`${vouches ? `${plural(vouches, 'member')} vouched for ${self ? 'you' : first}` : self ? 'No one has vouched for you yet. Ask someone who knows you in person.' : `No one has vouched for ${first} yet`}
 ${!self && link !== 'none' ? action(c, `/people/${p.id}/vouch`, iVouched ? 'Take back my vouch' : `I know ${first} in person`, 'quiet small', iVouched ? { undo: '1' } : {}) : ''}`)}</dl>

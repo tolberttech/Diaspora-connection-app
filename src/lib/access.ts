@@ -29,6 +29,8 @@ export const inMyFeed = `(p.group_id IS NULL OR ${inGroup('p.group_id')})`
 
 /** Events aliased as e. Events in private groups are for that group only. */
 export const eventVisible = `(e.hidden=0 AND ${activeUser('e.owner_id')} AND (e.group_id IS NULL OR ${readableGroup('e.group_id')}))`
+/** Memorials aliased as m. */
+export const memorialVisible = `(m.hidden=0 AND ${activeUser('m.owner_id')} AND ${notBlocked('m.owner_id')} AND (m.audience='everyone' OR @me<>0))`
 export const listingVisible = (t: string) => `(${t}.hidden=0 AND ${activeUser(t + '.owner_id')})`
 /** Fundraisers aliased as f. */
 export const fundraiserVisible = `(f.hidden=0 AND f.status IN ('active','closed') AND (f.owner_id IS NULL OR ${activeUser('f.owner_id')}))`

@@ -122,5 +122,7 @@ test('posts can be edited by their author, and reports keep the first version', 
   await a.post(`/posts/${id}/delete`)
   assert.ok((await mod.get('/mod')).body.includes('Pay me for a wonderjob'))
   await a.post('/settings/data/delete', { pass: PASSWORD })
-  assert.equal(db.count("SELECT count(*) FROM reports WHERE snapshot LIKE '%wonderjob%'"), 0)
+  assert.ok((await mod.get('/mod')).body.includes('Pay me for a wonderjob'), 'leaving does not hide an open report')
+  await mod.post('/mod/act', { kind: 'post', id: String(id), act: 'dismiss' })
+  assert.equal(db.count("SELECT count(*) FROM reports WHERE snapshot LIKE '%wonderjob%'"), 0, 'erased once reviewed')
 })

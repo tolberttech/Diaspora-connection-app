@@ -1,6 +1,6 @@
 import { one, run, type Row } from '../db.ts'
 
-const KINDS = ['post', 'person', 'group', 'opportunity', 'business', 'event', 'fundraiser'] as const
+const KINDS = ['post', 'person', 'group', 'opportunity', 'business', 'event', 'fundraiser', 'memorial'] as const
 export type SearchKind = (typeof KINDS)[number]
 
 /** One index for everything. The rowid carries both the kind and the record id. */

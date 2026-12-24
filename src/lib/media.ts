@@ -44,6 +44,8 @@ export const readPhoto = (id: string, size: 'full' | 'thumb') => readFile(path(i
 
 export function dropPhoto(id: string | null | undefined) {
   if (!id) return
+  // Someone reported it: only moderators can open it now, and it's erased once they've decided.
+  if (one("SELECT 1 FROM reports WHERE status='open' AND photo_id=?", id)) return void run("UPDATE media SET scope='post' WHERE id=?", id)
   run('DELETE FROM media WHERE id=?', id)
   for (const size of ['full', 'thumb'] as const) unlink(path(id, size)).catch(() => {})
 }

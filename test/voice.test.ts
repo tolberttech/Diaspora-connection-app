@@ -38,7 +38,10 @@ test('a voice note is heard only in its chat, in pieces if asked, and is erased 
   const file = voiceOf(id)
   assert.ok(onDisk(file))
   await a.post(`/messages/delete/${id}`); await sleep(30)
-  assert.ok(!onDisk(file) && await see(b) === 404)
+  assert.deepEqual([await see(b), await see(mod), onDisk(file)], [404, 200, true], 'kept for moderators until reviewed')
+  assert.ok((await mod.get('/mod')).body.includes(url))
+  await mod.post('/mod/act', { kind: 'message', id: String(id), act: 'dismiss' }); await sleep(30)
+  assert.deepEqual([await see(mod), onDisk(file)], [404, false], 'then erased')
 })
 
 test('only real recordings are accepted, and none are left behind', async () => {

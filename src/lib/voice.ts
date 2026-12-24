@@ -38,7 +38,8 @@ export const readVoice = (v: { id: string; type: string }) => readFile(path(v))
 
 export function dropVoice(id: string | null | undefined) {
   const v = id && voiceInfo(id)
-  if (!v) return
+  // A reported recording is kept for moderators until they've decided.
+  if (!v || one("SELECT 1 FROM reports WHERE status='open' AND voice_id=?", v.id)) return
   run('DELETE FROM voices WHERE id=?', v.id)
   unlink(path(v as any)).catch(() => {})
 }
