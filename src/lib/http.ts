@@ -92,7 +92,8 @@ export class Form {
   fail(name: string, message: string) { this.errors[name] ??= message }
   raw(name: string): string {
     const v = Array.isArray(this.data[name]) ? this.data[name][0] : this.data[name]
-    return typeof v === 'string' ? v : ''
+    // Saved records hold numbers; a stored 1 has to show as a ticked box.
+    return typeof v === 'string' ? v : typeof v === 'number' ? String(v) : ''
   }
   many(name: string): string[] {
     return [this.data[name] ?? []].flat().filter((v): v is string => typeof v === 'string')

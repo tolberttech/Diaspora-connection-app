@@ -109,3 +109,14 @@ test('a first visit stays small', async () => {
   assert.ok(size < 20_000, `home page and all its files: ${size} bytes`)
   assert.ok(!/<style|style="|<script(?! src)| on\w+="/.test(html), 'nothing the security policy would refuse')
 })
+
+test('forms open showing what was saved', async () => {
+  const u = await join_('Saved Settings')
+  const ticked = async (path: string, name: string) => new RegExp(`name="${name}" value="1" checked`).test((await u.get(path)).body)
+  assert.equal(await ticked('/settings/privacy', 'discoverable'), true)
+  assert.equal(await ticked('/settings/privacy', 'data_saver'), false)
+  await u.post('/settings/profile', { name: 'Saved Settings', country: 'Liberia', timezone: 'Africa/Monrovia', is_mentor: '1', mentor_topics: 'Farming' })
+  assert.equal(await ticked('/settings/profile', 'is_mentor'), true)
+  await u.post('/opportunities/new', { kind: 'job', title: 'Writer', org: 'Paper', body: 'Write', remote: '1' })
+  assert.equal(await ticked(`/opportunities/${lastId('opportunities')}/edit`, 'remote'), true)
+})
