@@ -1,0 +1,86 @@
+# Liberia Connect
+
+A community app for Liberians at home and abroad: family updates, community news, jobs and scholarships, businesses, mentors, events, groups, chat, and fundraising for local projects.
+
+It is built for cheap phones and slow internet. Pages are made on the server, so there is no large JavaScript app to download, and every form works with JavaScript turned off.
+
+## Try it
+
+You need Node 22.18 or newer.
+
+```sh
+npm install
+npm run seed     # optional: invented people and posts, only on an empty database
+npm run dev      # http://localhost:3000
+```
+
+Seeded logins: `martha@example.com`, `james@example.com` and `admin@example.com`, password `palm-river-market`. Never seed a live site.
+
+```sh
+npm test
+npm run typecheck
+```
+
+## Put it online
+
+```sh
+docker build -t liberia-connect .
+docker run -d -p 3000:3000 -v connect-data:/data \
+  -e PUBLIC_URL=https://your-domain.example -e TRUST_PROXY=1 liberia-connect
+```
+
+Run it behind something that handles HTTPS, such as Caddy, nginx or your host's load balancer. Then join through the website and make yourself the first admin:
+
+```sh
+docker exec <container> node scripts/set-role.ts <your phone or email> admin
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `PUBLIC_URL` | The address people type. An `https://` address turns on secure cookies. |
+| `DATA_DIR` | Where the database and photos live. Default `data`. |
+| `TRUST_PROXY` | Set to `1` only behind a proxy that adds the visitor's address to `X-Forwarded-For`. |
+| `APP_SECRET` | Signs form tokens. Made and saved in `DATA_DIR` if you leave it out. |
+| `APP_NAME` | The name shown everywhere. |
+| `PORT` | Default `3000`. |
+
+**Back up the whole data folder.** Copy the database with `sqlite3 data/app.db ".backup backup.db"`, not a plain file copy, while the app is running.
+
+Run one copy of the app per database. Rate limits are kept in memory, and SQLite expects one server.
+
+## How it works
+
+| Folder | What's there |
+| --- | --- |
+| `src/lib/access.ts` | **Who can see what.** Every list, page and search uses these rules. Change privacy here only. |
+| `src/routes/` | One file per part of the app |
+| `src/views/` | Page frame and shared pieces of the interface |
+| `src/schema.sql` | The database. Add later changes as new entries in `migrations` in `src/db.ts`. |
+| `public/` | One stylesheet, one small script, icons, and the offline worker |
+
+### Slow internet
+
+- Pages already opened still open with no connection, or after six seconds on a stalled one.
+- Chat messages written offline wait on the phone and send themselves, once each, in order.
+- Drafts stay until the server confirms that exact post was saved. Pressing Post twice posts once.
+- Photos are shrunk on the phone, then again on the server. "Use less data" hides them until tapped.
+- A test fails if the home page with its styles, script and icons goes over 20 KB compressed.
+
+### Safety
+
+- Passwords are hashed with scrypt. Sessions are random tokens, stored only as hashes.
+- Every form carries a signed token, and requests from other sites are refused. A strict content security policy blocks injected scripts.
+- Uploaded photos are re-encoded, which removes GPS data. Photos follow the privacy of their post.
+- Logging out clears the pages saved on that phone.
+- Members can report, block and vouch for people. Moderators can hide content and suspend accounts, and each action is logged.
+
+### Donations
+
+Donors pay the organiser directly, by Orange Money, MTN MoMo, bank or payment link. The app never takes the money. A pledge gets a reference code, the donor marks it sent, and it counts toward the goal only when the organiser confirms it arrived. A moderator approves each project, and any edit sends it back to review, so payment details can't be swapped after approval.
+
+## Before a public launch
+
+- **Phone numbers and emails aren't verified yet.** That needs an SMS or email service. Until then, password recovery uses the code shown when someone joins.
+- **Notifications appear inside the app only**, not as phone alerts, SMS or email.
+- **Get legal advice** on fundraising rules, and on data protection where your members live. The rules and privacy pages are a starting draft.
+- **Line up moderators** in more than one time zone.
