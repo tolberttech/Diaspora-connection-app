@@ -8,6 +8,7 @@ import { csrfMatches, loadSession, sha } from './lib/auth.ts'
 import { DAY, now } from './lib/format.ts'
 import { Form, Oops, clientIp, go, limit, safePath, isMod, setCookie, cookieOptions, type C, type Env } from './lib/http.ts'
 import { MAX_UPLOAD } from './lib/media.ts'
+import { sweepVoices } from './lib/voice.ts'
 import { badges } from './lib/notify.ts'
 import { assets, page } from './views/layout.ts'
 import { empty, linkBtn } from './views/ui.ts'
@@ -26,7 +27,7 @@ import { mediaRoutes, publicRoutes, searchRoutes } from './routes/misc.ts'
 export const app = new Hono<Env>()
 
 const CSP = [
-  "default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self' blob:", "connect-src 'self'",
+  "default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self' blob:", "media-src 'self'", "connect-src 'self'",
   "manifest-src 'self'", "worker-src 'self'", "form-action 'self'", "base-uri 'none'", "frame-ancestors 'none'",
 ].join('; ')
 
@@ -36,7 +37,7 @@ app.use(async (c, next) => {
   h.set('Content-Security-Policy', CSP)
   h.set('X-Content-Type-Options', 'nosniff')
   h.set('Referrer-Policy', 'same-origin')
-  h.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()')
+  h.set('Permissions-Policy', 'camera=(), microphone=(self), geolocation=(), payment=()')
   if (isHttps) h.set('Strict-Transport-Security', 'max-age=31536000')
   if (!h.has('Cache-Control')) h.set('Cache-Control', 'private, no-cache')
 })
@@ -62,7 +63,7 @@ app.get('/manifest.webmanifest', (c) => c.body(JSON.stringify({
 app.get('/healthz', (c) => { one('SELECT 1'); return c.text('ok') })
 
 // ---- Every page
-app.use(bodyLimit({ maxSize: MAX_UPLOAD + 100_000, onError: () => { throw new Oops(413, 'That photo is too big. Choose one under 10 MB.') } }))
+app.use(bodyLimit({ maxSize: MAX_UPLOAD + 100_000, onError: () => { throw new Oops(413, 'That file is too big. Choose one under 10 MB.') } }))
 app.use(async (c, next) => {
   loadSession(c)
   const user = c.get('user')
@@ -113,7 +114,7 @@ app.use(async (c, next) => {
 function confirmSaved(c: C, once: string) {
   if (/^[\w-]{1,40}$/.test(once)) setCookie(c, 'done', once, { ...cookieOptions, httpOnly: false, maxAge: 600 })
 }
-const sweep = () => run('DELETE FROM submissions WHERE created_at<?', now() - 2 * DAY)
+const sweep = () => { run('DELETE FROM submissions WHERE created_at<?', now() - 2 * DAY); sweepVoices() }
 sweep()
 setInterval(sweep, DAY / 4).unref()
 

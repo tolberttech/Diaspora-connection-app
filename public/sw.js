@@ -40,7 +40,7 @@ addEventListener('fetch', (e) => {
   if (req.method === 'POST') { if (/^\/(logout|login|register|recover|settings\/data\/delete)$/.test(url.pathname)) e.waitUntil(caches.delete(PAGES)); return }
   if (req.method !== 'GET') return
   if (url.pathname.startsWith('/s/')) return e.respondWith(caches.match(req).then((r) => r || fetch(req)))
-  if (req.mode === 'navigate' && !/^\/(media|settings|notifications|join|invite|messages\/delete|mod|donations|recover|sw\.js)/.test(url.pathname) && !url.pathname.endsWith('.ics')) e.respondWith(visit(e))
+  if (req.mode === 'navigate' && !/^\/(media|voice|settings|notifications|join|invite|messages\/delete|mod|donations|recover|sw\.js)/.test(url.pathname) && !url.pathname.endsWith('.ics')) e.respondWith(visit(e))
 })
 
 addEventListener('push', (e) => e.waitUntil((async () => {

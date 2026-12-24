@@ -6,7 +6,7 @@ import { Form, go, idParam, limit, me, notFound, Oops, query, type C, type Env, 
 import { notifyMany } from '../lib/notify.ts'
 import { matchQuery, searchJoin } from '../lib/search.ts'
 import { page } from '../views/layout.ts'
-import { action, area, avatar, button, empty, extLink, filters, form, head, html, photo, problems, prose, radios, searchBox, tabs, trust } from '../views/ui.ts'
+import { action, area, avatar, button, empty, extLink, filters, form, head, html, photo, problems, prose, radios, searchBox, tabs, trust, voice } from '../views/ui.ts'
 import { fingerprint, review } from './fundraisers.ts'
 
 export const safetyRoutes = new Hono<Env>()
@@ -31,6 +31,7 @@ const load = (kind: string, id: number) => {
   return t && row ? { t, row } : undefined
 }
 
+const words = (r: Row) => excerpt(r.excerpt_text, 600) || (r.voice_id ? 'Voice note' : '')
 const REASONS: [string, string][] = [['scam', 'Scam or asking for money dishonestly'], ['harm', 'Threats, bullying or hate'], ['false', 'False or misleading'], ['private', 'Shares private information'], ['fake', 'Pretending to be someone else'], ['child', 'Puts a child at risk'], ['other', 'Something else']]
 
 function reportPage(c: C, f: Form) {
@@ -50,7 +51,7 @@ safetyRoutes.post('/report', (c) => {
   if (!target || !one(target.t.visible, { me: u.id, id })) throw notFound('item')
   if (!f.ok) return reportPage(c, f)
   limit(`report:${u.id}`, 20, DAY)
-  run("INSERT INTO reports (reporter_id, kind, ref, reason, note, created_at, snapshot, by_id) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (reporter_id, kind, ref) DO UPDATE SET reason=excluded.reason, note=excluded.note, status='open', created_at=excluded.created_at, snapshot=excluded.snapshot", u.id, kind, id, reason, note, now(), excerpt(target.row.excerpt_text, 600), target.row.by_id)
+  run("INSERT INTO reports (reporter_id, kind, ref, reason, note, created_at, snapshot, by_id) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (reporter_id, kind, ref) DO UPDATE SET reason=excluded.reason, note=excluded.note, status='open', created_at=excluded.created_at, snapshot=excluded.snapshot", u.id, kind, id, reason, note, now(), words(target.row), target.row.by_id)
   notifyMany("SELECT id FROM users WHERE role<>'member' AND status='active'", [], { icon: 'flag', text: `New report about a ${target.t.label}`, url: '/mod', actor: null })
   return go(c, '/', 'Report sent. A moderator will look at it. Thank you for keeping people safe.')
 })
@@ -73,9 +74,9 @@ modRoutes.get('/mod', (c) => {
       const author = first.by_id ? one('SELECT * FROM users WHERE id=?', first.by_id) : undefined
       return html`<li class="card"><p><b>Deleted by its author after it was reported.</b> It said:</p><blockquote>${first.snapshot || 'Photo'}</blockquote>${author ? html`<p>By <a href="/mod/members?q=${encodeURIComponent(author.name)}">${author.name}</a></p>` : ''}${act('dismiss', 'Clear')}</li>`
     }
-    const changed = first.snapshot && first.snapshot !== excerpt(x.row.excerpt_text, 600)
+    const changed = first.snapshot && first.snapshot !== words(x.row)
     return html`<li class="card"><p><b>${plural(g.n, 'report')} about a ${x.t.label}</b> <span class="meta">${ago(g.latest)}</span></p><p>${g.reasons.split(',').map((r: string) => html`<span class="tag red">${REASONS.find((k) => k[0] === r)?.[1] ?? r}</span> `)}</p>
-<blockquote>${excerpt(x.row.excerpt_text, 600)}</blockquote>${changed ? html`<p class="meta"><b>Edited since the report.</b> It first said:</p><blockquote>${first.snapshot}</blockquote>` : ''}${x.row.photo_id && g.kind !== 'user' ? photo(c, x.row.photo_id, 'Reported photo') : ''}${notes.map((n) => html`<p class="meta">Reporter: “${n.note}”</p>`)}${by ? html`<p>By <a href="/mod/members?q=${encodeURIComponent(by.name)}">${by.name}</a>${by.status === 'suspended' ? ' (suspended)' : ''}</p>` : ''}
+<blockquote>${words(x.row)}</blockquote>${changed ? html`<p class="meta"><b>Edited since the report.</b> It first said:</p><blockquote>${first.snapshot}</blockquote>` : ''}${x.row.photo_id && g.kind !== 'user' ? photo(c, x.row.photo_id, 'Reported photo') : ''}${voice(x.row.voice_id)}${notes.map((n) => html`<p class="meta">Reporter: “${n.note}”</p>`)}${by ? html`<p>By <a href="/mod/members?q=${encodeURIComponent(by.name)}">${by.name}</a>${by.status === 'suspended' ? ' (suspended)' : ''}</p>` : ''}
 <div class="btns">${g.kind === 'user' ? '' : act('hide', 'Hide it', '')}${by && by.role === 'member' && by.status === 'active' ? act('suspend', g.kind === 'user' ? 'Suspend' : 'Hide it and suspend them', 'danger', `Suspend ${by.name}? They’ll be logged out and everything they posted will be hidden.`) : ''}${act('dismiss', 'Nothing wrong')}</div></li>`
   })}</ul>` : empty('No open reports.')}`)
 })

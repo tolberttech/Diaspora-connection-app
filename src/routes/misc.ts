@@ -1,9 +1,10 @@
 import { Hono } from 'hono'
+import { readVoice, voiceInfo } from '../lib/voice.ts'
 import { config } from '../config.ts'
 import { all, one, run, type Row } from '../db.ts'
 import { eventVisible, fundraiserVisible, listingVisible, locationFor, notBlocked, personListed, postVisible } from '../lib/access.ts'
 import { ago, dateTime, dayLabel, excerpt, isoDay, now, slug } from '../lib/format.ts'
-import { go, me, notFound, query, type Env } from '../lib/http.ts'
+import { go, me, notFound, query, type Env, type User } from '../lib/http.ts'
 import { photoInfo, readPhoto } from '../lib/media.ts'
 import { badges } from '../lib/notify.ts'
 import { COUNTIES } from '../lib/places.ts'
@@ -54,6 +55,24 @@ publicRoutes.get('/privacy', (c) => page(c, { title: 'Privacy', cls: 'narrow' },
 <h2>Your choices</h2><p>You can change who sees your details, download your data, or delete your account at any time from the menu.</p></article>`))
 
 // ---------------------------------------------------------------- photos follow the privacy of the thing they're attached to
+/** Someone in the chat, or a moderator once the message is reported. */
+const heardIn = (col: 'photo_id' | 'voice_id', id: string, u: User) =>
+  one(`SELECT 1 FROM messages x JOIN conversation_members q ON q.conversation_id=x.conversation_id AND q.user_id=@me WHERE x.${col}=@id AND x.hidden=0 AND x.id>q.joined_after AND ${notBlocked('x.sender_id')}`, { id, me: u.id })
+  || (u.role !== 'member' && one(`SELECT 1 FROM messages x JOIN reports r ON r.kind='message' AND r.ref=x.id WHERE x.${col}=?`, id))
+
+mediaRoutes.get('/voice/:id', async (c) => {
+  const id = c.req.param('id'), v = voiceInfo(id), u = c.get('user')
+  if (!v || !u || !heardIn('voice_id', id, u)) throw notFound('voice note')
+  const body = await readVoice(v as any).catch(() => { throw notFound('voice note') }), size = body.length
+  const headers = { 'Content-Type': `audio/${v.type}`, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=604800' }
+  // iPhones refuse to play sound unless the server can send it in pieces.
+  const m = /^bytes=(\d*)-(\d*)$/.exec(c.req.header('range') ?? '')
+  if (!m || (!m[1] && !m[2])) return c.body(body, 200, headers)
+  const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2])), end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1
+  if (start > end) return c.body(null, 416, { 'Content-Range': `bytes */${size}` })
+  return c.body(new Uint8Array(body.subarray(start, end + 1)), 206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${size}` })
+})
+
 mediaRoutes.get('/media/:id', async (c) => {
   const id = c.req.param('id'), m = photoInfo(id), u = c.get('user')
   if (!m) throw notFound('photo')
@@ -62,8 +81,7 @@ mediaRoutes.get('/media/:id', async (c) => {
     // Moderators also see photos on posts that someone reported.
     const reported = u.role === 'member' ? '0' : "EXISTS (SELECT 1 FROM reports r WHERE r.kind='post' AND r.ref=p.id)"
     const allowed = m.scope === 'member' || m.owner_id === u.id || one(`SELECT 1 FROM posts p WHERE p.photo_id=@id AND (${postVisible} OR ${reported})`, { id, me: u.id })
-      || one(`SELECT 1 FROM messages x JOIN conversation_members q ON q.conversation_id=x.conversation_id AND q.user_id=@me WHERE x.photo_id=@id AND x.hidden=0 AND x.id>q.joined_after AND ${notBlocked('x.sender_id')}`, { id, me: u.id })
-      || (u.role !== 'member' && one("SELECT 1 FROM messages x JOIN reports r ON r.kind='message' AND r.ref=x.id WHERE x.photo_id=?", id))
+      || heardIn('photo_id', id, u)
     if (!allowed) throw notFound('photo')
   }
   const body = await readPhoto(id, c.req.query('s') === 'thumb' ? 'thumb' : 'full').catch(() => { throw notFound('photo') })

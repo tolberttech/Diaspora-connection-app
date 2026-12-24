@@ -1,3 +1,4 @@
+import { voiceInfo } from '../lib/voice.ts'
 import { html } from 'hono/html'
 import { all } from '../db.ts'
 import { COUNTIES, COUNTRIES } from '../lib/places.ts'
@@ -27,6 +28,13 @@ export function photo(c: C, id: string | null | undefined, alt = 'Photo') {
   const w = Math.min(480, m.width), h = Math.round((w * m.height) / m.width)
   if (saveData(c)) return html`<a class="photo-hold" href="/media/${id}" data-photo="/media/${id}?s=thumb" data-alt="${alt}" data-w="${w}" data-h="${h}">${icon('image')} Show photo <span class="meta">${kb(m.thumb_bytes)}</span></a>`
   return html`<a class="photo" href="/media/${id}"><img src="/media/${id}?s=thumb" alt="${alt}" width="${w}" height="${h}" loading="lazy" decoding="async"></a>`
+}
+
+/** Nothing downloads until someone presses play. */
+export function voice(id: string | null | undefined) {
+  const v = id && voiceInfo(id)
+  if (!v) return ''
+  return html`<div class="voice"><audio controls preload="none" src="/voice/${id}" aria-label="Voice note"></audio><span class="meta">Voice note · ${Math.floor(v.seconds / 60)}:${String(v.seconds % 60).padStart(2, '0')} · ${kb(v.bytes)}</span></div>`
 }
 
 const URL_RE = /(https?:\/\/[^\s<>"']*[^\s<>"'.,;:!?)\]])/g

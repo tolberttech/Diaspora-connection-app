@@ -53,7 +53,7 @@ Not using Compose? Build the `Dockerfile`, keep `/data` on a volume, put HTTPS i
 | Setting | Meaning |
 | --- | --- |
 | `PUBLIC_URL` | The address people type. An `https://` address turns on secure cookies. |
-| `DATA_DIR` | Where the database and photos live. Default `data`. |
+| `DATA_DIR` | Where the database, photos and voice notes live. Default `data`. |
 | `TRUST_PROXY` | Set to `1` only behind a proxy that adds the visitor's address to `X-Forwarded-For`. |
 | `APP_SECRET` | Signs form tokens. Made and saved in `DATA_DIR` if you leave it out. |
 | `SMTP_URL` | Your email provider, for example `smtps://user:password@smtp.provider.example:465`. Write special characters in the password URL-encoded. |
@@ -97,7 +97,7 @@ Run one copy of the app per database. Rate limits are kept in memory, and SQLite
 
 - Passwords are hashed with scrypt. Sessions are random tokens, stored only as hashes.
 - Every form carries a signed token, and requests from other sites are refused. A strict content security policy blocks injected scripts.
-- Uploaded photos are re-encoded, which removes GPS data. Photos follow the privacy of their post.
+- Uploaded photos are re-encoded, which removes GPS data. Photos follow the privacy of their post. Voice notes can only be heard by people in that chat, and by moderators if reported.
 - Logging out clears the pages saved on that phone and stops its alerts. Alerts never include the words of a message.
 - Members can report, block and vouch for people. Moderators can hide content and suspend accounts, and each action is logged.
 

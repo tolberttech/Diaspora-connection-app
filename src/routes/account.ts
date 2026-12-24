@@ -8,6 +8,7 @@ import { mail, mailOn } from '../lib/mail.ts'
 import { ago, HOUR, MIN, now, DAY } from '../lib/format.ts'
 import { clearLimit, clientIp, cookieOptions, Form, go, isMod, limit, me, Oops, query, safePath, type C, type Env, type User } from '../lib/http.ts'
 import { dropPhoto, savePhoto } from '../lib/media.ts'
+import { dropVoice } from '../lib/voice.ts'
 import { COUNTIES, COUNTRIES, TIMEZONES, zoneFor } from '../lib/places.ts'
 import { indexPerson, unindex, type SearchKind } from '../lib/search.ts'
 import { page } from '../views/layout.ts'
@@ -427,4 +428,5 @@ export function deleteUser(u: User) {
   // Deleting the account left its photos without an owner. Remove the files, except those on kept projects.
   all(`SELECT id FROM media WHERE owner_id IS NULL AND id NOT IN (
     SELECT photo_id FROM fundraisers WHERE photo_id IS NOT NULL UNION SELECT photo_id FROM fundraiser_updates WHERE photo_id IS NOT NULL)`).forEach((m) => dropPhoto(m.id))
+  all('SELECT id FROM voices WHERE owner_id IS NULL').forEach((v) => dropVoice(v.id))
 }

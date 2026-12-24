@@ -115,6 +115,13 @@
     } catch {}
   }, 60000)
 
+  // ---- one voice note at a time, and a plain answer when a phone can't play one
+  document.addEventListener('play', (e) => $$('audio').forEach((a) => { if (a !== e.target) a.pause() }), true)
+  document.addEventListener('error', (e) => {
+    const label = e.target.tagName === 'AUDIO' && e.target.nextElementSibling
+    if (label) label.textContent = navigator.onLine ? 'This voice note can’t be played on this phone.' : 'Connect to the internet to hear this.'
+  }, true)
+
   // ---- chat: quick checks when busy, slow ones when quiet; unsent messages wait in an outbox
   const list = $('#msgs'), form = $('#chat')
   if (!list) return
@@ -160,6 +167,63 @@
     }
     flushing = false
   }
+  // ---- voice notes. The recording stays on screen until it is sent or cancelled, so a bad connection never loses it.
+  const mic = $('#mic'), panel = $('#rec')
+  if (mic && window.MediaRecorder && navigator.mediaDevices?.getUserMedia) {
+    // AAC plays on every phone, old iPhones included. Opus is the fallback.
+    const type = ['audio/mp4;codecs=mp4a.40.2', 'audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported(t))
+    const [cancel, send] = $$('button', panel), says = $('p', panel), time = $('time', panel), max = +panel.dataset.max
+    let rec, note = null, busy = false
+    const secs = () => Math.min(max, Math.round((rec.ended || Date.now()) - rec.began) / 1000)
+    const clock = () => { const s = Math.floor(secs()); time.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
+    const leave = (e) => { e.preventDefault(); e.returnValue = '' }
+    const show = (on) => { panel.hidden = !on; form.hidden = on; (on ? addEventListener : removeEventListener)('beforeunload', leave) }
+    const close = () => { const r = rec; rec = note = null; if (r) { clearInterval(r.tick); if (r.state !== 'inactive') r.stop(); r.stream.getTracks().forEach((t) => t.stop()) } show(false); mic.focus() }
+    const fit = () => { mic.hidden = !type || !!box.value.trim() }
+    fit(); box.addEventListener('input', fit)
+    mic.addEventListener('click', async () => {
+      if (mic.disabled) return
+      mic.disabled = true
+      let stream
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }) } catch (e) {
+        mic.disabled = false
+        return alert(e.name === 'NotFoundError' ? 'No microphone was found.' : 'The microphone is blocked. Allow it for this site in your browser’s settings, then try again.')
+      }
+      mic.disabled = false
+      $$('audio', list).forEach((a) => a.pause())
+      const r = rec = new MediaRecorder(stream, { mimeType: type, audioBitsPerSecond: 24000 }), parts = []
+      r.began = Date.now()
+      r.ondataavailable = (e) => { if (e.data.size) parts.push(e.data) }
+      r.done = new Promise((ok) => { r.onstop = () => {
+        r.ended = Date.now(); clearInterval(r.tick); stream.getTracks().forEach((t) => t.stop()); ok()
+        // Stopped by the time limit or a phone call: keep it and let the person decide.
+        if (rec === r && !busy) { clock(); says.textContent = 'Recording stopped'; panel.className = 'rec' }
+      } })
+      r.tick = setInterval(() => { clock(); if (secs() >= max && r.state !== 'inactive') r.stop() }, 250)
+      r.start(1000)
+      note = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 10), parts }
+      says.textContent = 'Recording'; panel.className = 'rec live'; send.textContent = 'Send'; clock(); show(true); send.focus()
+    })
+    cancel.addEventListener('click', () => { if (!busy) close() })
+    send.addEventListener('click', async () => {
+      if (busy || !note) return
+      busy = true; send.disabled = cancel.disabled = true; says.textContent = 'Sending…'; panel.className = 'rec'
+      if (rec.state !== 'inactive') rec.stop()
+      await rec.done
+      clock()
+      const kind = type.split(';')[0], data = new FormData()
+      for (const [k, v] of Object.entries({ _csrf: form.elements._csrf.value, client_id: note.id, seconds: secs(), after: last(), day: day() })) data.append(k, v)
+      data.append('voice', new Blob(note.parts, { type: kind }), 'voice')
+      let problem = 'Not sent. Check your connection.'
+      try {
+        const r = await post(url, data)
+        if (r.ok) { add(await r.text()); problem = '' } else if (r.status < 500) problem = r.status === 401 ? 'You’re logged out.' : (await r.text()).slice(0, 120)
+      } catch {}
+      busy = false; send.disabled = cancel.disabled = false
+      if (!problem) { close(); if (old) return void (location.href = url); bottom(); wait = 4000; plan() } else { says.textContent = problem; panel.className = 'rec bad'; send.textContent = 'Try again' }
+    })
+  }
+
   if (form) {
     ;(store.get(key) || []).forEach(pending)
     form.addEventListener('submit', (e) => {
